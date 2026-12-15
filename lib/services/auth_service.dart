@@ -34,6 +34,43 @@ class AuthService {
     return session;
   }
 
+  /// Authenticates directly with a personal Readeck API token after
+  /// verifying it against `/api/profile`.
+  Future<AuthSession> signInWithToken({
+    required String rawBaseUrl,
+    required String rawToken,
+  }) async {
+    final baseUrl = normalizeBaseUrl(rawBaseUrl);
+    final token = rawToken.trim();
+    if (token.isEmpty) {
+      throw const AuthException('API token cannot be empty.');
+    }
+
+    final session = AuthSession(
+      baseUrl: baseUrl,
+      accessToken: token,
+      scope: 'api_token',
+    );
+    final api = ReadeckApi.fromSession(session);
+    try {
+      await api.getProfile();
+    } on ReadeckApiException catch (error) {
+      throw AuthException(
+        'Token validation failed (${error.statusCode}). Check server URL and token.',
+      );
+    } finally {
+      api.dispose();
+    }
+
+    await _storage.writeSession(session);
+    await AppPreferences.saveCredentials(
+      baseUrl: session.baseUrl,
+      accessToken: session.accessToken,
+    );
+    await _storage.clearPendingFlow();
+    return session;
+  }
+
   Future<PendingOAuthFlow> startAuthorization(String rawBaseUrl) async {
     final baseUrl = normalizeBaseUrl(rawBaseUrl);
     final pkce = _oauthService.createPkcePair();
@@ -139,7 +176,7 @@ class AuthService {
 
   Future<void> signOut({AuthSession? session}) async {
     final currentSession = session ?? await _storage.readSession();
-    if (currentSession != null) {
+    if (currentSession != null && currentSession.scope != 'api_token') {
       try {
         await _oauthService.revokeToken(
           baseUrl: currentSession.baseUrl,

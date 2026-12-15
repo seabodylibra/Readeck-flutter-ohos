@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import '../models/annotation.dart';
 import '../models/article_tts_state.dart';
 
 class ArticleCacheDatabase {
@@ -46,6 +48,17 @@ class ArticleCacheDatabase {
     ''');
     db.execute(
       'CREATE INDEX IF NOT EXISTS idx_article_tts_state_updated_at ON article_tts_state(updated_at DESC);',
+    );
+    db.execute('''
+      CREATE TABLE IF NOT EXISTS annotation_cache (
+        id TEXT PRIMARY KEY,
+        bookmark_id TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        created TEXT NOT NULL
+      );
+    ''');
+    db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_annotation_cache_bookmark ON annotation_cache(bookmark_id, created DESC);',
     );
 
     _db = db;
@@ -119,19 +132,90 @@ class ArticleCacheDatabase {
     );
   }
 
+  Future<void> replaceAnnotations(
+    String bookmarkId,
+    List<BookmarkAnnotation> annotations,
+  ) async {
+    final db = await _database;
+    db.execute('BEGIN TRANSACTION;');
+    try {
+      db.execute('DELETE FROM annotation_cache WHERE bookmark_id = ?;', [
+        bookmarkId,
+      ]);
+      for (final item in annotations) {
+        db.execute(
+          '''
+          INSERT OR REPLACE INTO annotation_cache (id, bookmark_id, payload_json, created)
+          VALUES (?, ?, ?, ?);
+          ''',
+          [
+            item.id,
+            bookmarkId,
+            jsonEncode(item.toJson()),
+            item.created.toUtc().toIso8601String(),
+          ],
+        );
+      }
+      db.execute('COMMIT;');
+    } catch (_) {
+      db.execute('ROLLBACK;');
+      rethrow;
+    }
+  }
+
+  Future<List<BookmarkAnnotation>> fetchAnnotations(String bookmarkId) async {
+    final db = await _database;
+    final rs = db.select(
+      '''
+      SELECT payload_json
+      FROM annotation_cache
+      WHERE bookmark_id = ?
+      ORDER BY created DESC
+      ''',
+      [bookmarkId],
+    );
+    return rs
+        .map(
+          (row) => BookmarkAnnotation.fromJson(
+            jsonDecode(row['payload_json'] as String) as Map<String, dynamic>,
+            fallbackBookmarkId: bookmarkId,
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  Future<List<BookmarkAnnotation>> fetchAllCachedAnnotations() async {
+    final db = await _database;
+    final rs = db.select(
+      'SELECT payload_json FROM annotation_cache ORDER BY created DESC LIMIT 200;',
+    );
+    return rs
+        .map(
+          (row) => BookmarkAnnotation.fromJson(
+            jsonDecode(row['payload_json'] as String) as Map<String, dynamic>,
+          ),
+        )
+        .toList(growable: false);
+  }
+
   Future<void> deleteArticle(String id) async {
     final db = await _database;
     db.execute('DELETE FROM article_cache WHERE id = ?;', [id]);
     db.execute('DELETE FROM article_tts_state WHERE article_id = ?;', [id]);
+    db.execute('DELETE FROM annotation_cache WHERE bookmark_id = ?;', [id]);
   }
 
   Future<void> clearAllArticles() async {
     final db = await _database;
     db.execute('DELETE FROM article_cache;');
     db.execute('DELETE FROM article_tts_state;');
+    db.execute('DELETE FROM annotation_cache;');
   }
 
-  Future<ArticleTtsState?> fetchArticleTtsState(String articleId, String languageCode) async {
+  Future<ArticleTtsState?> fetchArticleTtsState(
+    String articleId,
+    String languageCode,
+  ) async {
     final db = await _database;
     final rs = db.select(
       '''
@@ -200,7 +284,10 @@ class ArticleCacheDatabase {
     );
   }
 
-  Future<void> deleteArticleTtsState(String articleId, String languageCode) async {
+  Future<void> deleteArticleTtsState(
+    String articleId,
+    String languageCode,
+  ) async {
     final db = await _database;
     db.execute(
       'DELETE FROM article_tts_state WHERE article_id = ? AND language_code = ?;',
@@ -210,7 +297,9 @@ class ArticleCacheDatabase {
 
   Future<void> deleteAllArticleTtsStates(String articleId) async {
     final db = await _database;
-    db.execute('DELETE FROM article_tts_state WHERE article_id = ?;', [articleId]);
+    db.execute('DELETE FROM article_tts_state WHERE article_id = ?;', [
+      articleId,
+    ]);
   }
 
   Future<int> getCachedHtmlBytes() async {

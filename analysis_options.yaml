@@ -1,1 +1,8 @@
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - linux/**
+    - ohos/**
+    - scripts/ohos/**
 include: package:flutter_lints/flutter.yaml

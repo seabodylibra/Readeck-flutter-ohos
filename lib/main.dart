@@ -1,27 +1,44 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'l10n/app_strings.dart';
 import 'models/auth_session.dart';
-import 'services/auth_service.dart';
 import 'screens/bookmarks_screen.dart';
 import 'screens/login_screen.dart';
+import 'services/auth_service.dart';
+import 'services/preferences_controller.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(ReadeckApp(authService: AuthService()));
+  final preferencesController = PreferencesController();
+  await preferencesController.load();
+  runApp(
+    ReadeckApp(
+      authService: AuthService(),
+      preferencesController: preferencesController,
+    ),
+  );
 }
 
 class ReadeckApp extends StatefulWidget {
   final AuthService authService;
+  final PreferencesController? preferencesController;
 
-  const ReadeckApp({super.key, required this.authService});
+  const ReadeckApp({
+    super.key,
+    required this.authService,
+    this.preferencesController,
+  });
 
   @override
   State<ReadeckApp> createState() => _ReadeckAppState();
 }
 
 class _ReadeckAppState extends State<ReadeckApp> {
+  late final PreferencesController _prefsController;
+  late final bool _ownsPrefsController;
   AuthSession? _session;
   bool _loading = true;
   String? _bootstrapError;
@@ -29,7 +46,23 @@ class _ReadeckAppState extends State<ReadeckApp> {
   @override
   void initState() {
     super.initState();
+    if (widget.preferencesController != null) {
+      _prefsController = widget.preferencesController!;
+      _ownsPrefsController = false;
+    } else {
+      _prefsController = PreferencesController();
+      _ownsPrefsController = true;
+      _prefsController.load();
+    }
     _restoreSession();
+  }
+
+  @override
+  void dispose() {
+    if (_ownsPrefsController) {
+      _prefsController.dispose();
+    }
+    super.dispose();
   }
 
   Future<void> _restoreSession() async {
@@ -42,11 +75,11 @@ class _ReadeckAppState extends State<ReadeckApp> {
       final session = await widget.authService.restoreSession();
       if (!mounted) return;
       setState(() => _session = session);
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _session = null;
-        _bootstrapError = 'Failed to restore the saved login.';
+        _bootstrapError = 'restore_failed';
       });
     } finally {
       if (mounted) {
@@ -73,24 +106,42 @@ class _ReadeckAppState extends State<ReadeckApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Readeck',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorSchemeSeed: const Color(0xFF5B6ABF),
-        brightness: Brightness.light,
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorSchemeSeed: const Color(0xFF5B6ABF),
-        brightness: Brightness.dark,
-        useMaterial3: true,
-      ),
-      home: _buildHome(),
+    return ListenableBuilder(
+      listenable: _prefsController,
+      builder: (context, _) {
+        final prefs = _prefsController.value;
+        return MaterialApp(
+          title: 'Readeck',
+          debugShowCheckedModeBanner: false,
+          themeMode: prefs.themeMode,
+          locale: prefs.resolvedLocale,
+          supportedLocales: const [
+            Locale('zh', 'CN'),
+            Locale('en', 'US'),
+          ],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          theme: ThemeData(
+            colorSchemeSeed: const Color(0xFF064C5C),
+            brightness: Brightness.light,
+            useMaterial3: true,
+          ),
+          darkTheme: ThemeData(
+            colorSchemeSeed: const Color(0xFF064C5C),
+            brightness: Brightness.dark,
+            useMaterial3: true,
+          ),
+          home: Builder(builder: _buildHome),
+        );
+      },
     );
   }
 
-  Widget _buildHome() {
+  Widget _buildHome(BuildContext context) {
+    final s = AppStrings.of(context);
     if (_loading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
@@ -103,11 +154,11 @@ class _ReadeckAppState extends State<ReadeckApp> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(_bootstrapError!),
+                Text(s.restoreLoginFailed),
                 const SizedBox(height: 16),
                 FilledButton.tonal(
                   onPressed: _restoreSession,
-                  child: const Text('Retry'),
+                  child: Text(s.retry),
                 ),
               ],
             ),
@@ -125,6 +176,7 @@ class _ReadeckAppState extends State<ReadeckApp> {
 
     return BookmarksScreen(
       session: _session!,
+      preferencesController: _prefsController,
       onSignedOut: _handleSignedOut,
       onSessionExpired: _handleSessionExpired,
     );
