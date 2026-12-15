@@ -2,6 +2,7 @@
 
 import { FlutterAbility, FlutterEngine } from '@ohos/flutter_ohos';
 import { AbilityConstant, Want } from '@kit.AbilityKit';
+import { window } from '@kit.ArkUI';
 import { GeneratedPluginRegistrant } from '../plugins/GeneratedPluginRegistrant';
 import PathProviderPlugin from '../plugins/PathProviderPlugin';
 import SecureStoragePlugin from '../plugins/SecureStoragePlugin';
@@ -43,6 +44,17 @@ export default class EntryAbility extends FlutterAbility {
       this.sharePlugin?.handleWant(this.initialWant);
       this.initialWant = undefined;
     }
+  }
+
+  onWindowStageCreate(windowStage: window.WindowStage): void {
+    super.onWindowStageCreate(windowStage);
+    windowStage.getMainWindow().then((mainWindow: window.Window) => {
+      mainWindow.setWindowLayoutFullScreen(true).catch(() => {});
+      mainWindow.setWindowSystemBarProperties({
+        statusBarColor: '#00000000',
+        navigationBarColor: '#00000000',
+      }).catch(() => {});
+    }).catch(() => {});
   }
 
   onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {

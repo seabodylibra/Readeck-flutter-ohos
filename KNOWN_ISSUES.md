@@ -2,14 +2,10 @@
 
 ## 1. 当前验证边界（如实披露）
 
-1. **未签名 HAP 与真机实测待完成**：
-   - 本机 `hdc list targets` 当前为空（无已授权真机或模拟器连接），且本地未配置华为开发者签名证书，因此构建产物为 `ohos/entry/build/default/outputs/default/entry-default-unsigned.hap`。
-   - 必须在具备授权设备与华为开发者账号的环境下通过 DevEco Studio 完成自动调试签名（或发布签名）并安装到 HarmonyOS 6.1.1 (API 24+) 真机，进行如下端到端实机核验：
-     - `@kit.AssetStoreKit` 凭据跨冷启动持久化与锁屏状态行为；
-     - 系统浏览器完成 OAuth 授权后通过 `readeck://oauth/callback` 热回跳至 `EntryAbility.onNewWant`；
-     - 从鸿蒙系统浏览器 / 第三方 App 经系统分享菜单投递链接到 Readeck，以及从 Readeck 调起 `@kit.ShareKit` 分享面板；
-     - `@kit.CoreSpeechKit` 中文/英文离线音色实际发声、暂停/续播及无英文离线音色包时的自动中文回退；
-     - 手机竖横屏与平板双栏滚动流畅度、冷启动耗时与真实内存占用采样。
+1. **分发产物为未签名 Debug HAP（已通过本地 HoKit 重签完成真机全链路验证）**：
+   - 仓库内不保存私人签名证书，`ohos/build-profile.json5` 的 `signingConfigs` 默认为空，构建与 GitHub Pre-release 产物为未签名 Debug HAP（`entry-default-unsigned.hap`）。
+   - 已在 **HUAWEI MatePad Pro（HarmonyOS 7.0.0.111 / API 26）** 通过 HoKit 重签侧载完成全部核心能力实机验证：冷启动 `@kit.AssetStoreKit` 会话持久化、OAuth2 PKCE 浏览器回跳、musl `libsqlite3.so` 离线缓存、平板双栏与沉浸式底栏、自动语种 `@kit.CoreSpeechKit` 离线朗读与停止控制、原生 `@kit.ShareKit` 系统分享面板。
+   - **仍待补充的真机场景**：手机竖屏小屏形态实机验证，以及从第三方鸿蒙应用经系统分享菜单反向投递 URL 到 Readeck 的冷/热启动实测。
 
 2. **Flutter for OpenHarmony Fork 的主机测试与 Release AOT 快照版本不匹配**：
    - 本机复用的 `Flutter 3.47.7-ohos-1.0.0`（`atomgit.com/oh-flutter/flutter_flutter`）工具链中，Dart SDK 为 `3.13.3`（Kernel 格式 `138`），而缓存的引擎工具（`flutter_tester`、`ohos-arm64-release/gen_snapshot.exe` 与 `const_finder`）来自引擎 `deb287481e`（期望 Kernel 格式 `130`）。

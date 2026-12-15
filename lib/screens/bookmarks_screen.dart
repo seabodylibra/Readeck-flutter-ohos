@@ -802,12 +802,16 @@ class _BookmarksScreenState extends State<BookmarksScreen>
             ],
           ),
           drawer: isWide ? null : _buildDrawer(s),
-          floatingActionButton: FloatingActionButton(
-            tooltip: s.addBookmark,
-            onPressed: () => _showAddBookmarkDialog(),
-            child: const Icon(Icons.add_link),
-          ),
+          floatingActionButton: isWide
+              ? null
+              : FloatingActionButton(
+                  tooltip: s.addBookmark,
+                  onPressed: () => _showAddBookmarkDialog(),
+                  child: const Icon(Icons.add_link),
+                ),
           body: SafeArea(
+            top: false,
+            bottom: false,
             child: isWide
                 ? Row(
                     children: [
@@ -816,11 +820,23 @@ class _BookmarksScreenState extends State<BookmarksScreen>
                         labelType: NavigationRailLabelType.all,
                         onDestinationSelected: (idx) =>
                             _selectFilter(_BookmarkFilter.values[idx]),
+                        leading: Padding(
+                          padding: const EdgeInsets.only(top: 8, bottom: 12),
+                          child: FloatingActionButton.small(
+                            heroTag: 'rail_add_bookmark',
+                            tooltip: s.addBookmark,
+                            onPressed: () => _showAddBookmarkDialog(),
+                            child: const Icon(Icons.add_link),
+                          ),
+                        ),
                         trailing: Expanded(
                           child: Align(
                             alignment: Alignment.bottomCenter,
                             child: Padding(
-                              padding: const EdgeInsets.only(bottom: 16),
+                              padding: EdgeInsets.only(
+                                bottom:
+                                    16 + MediaQuery.paddingOf(context).bottom,
+                              ),
                               child: IconButton(
                                 tooltip: s.signOut,
                                 icon: const Icon(Icons.logout),
@@ -1099,6 +1115,9 @@ class _BookmarksScreenState extends State<BookmarksScreen>
         await _loadSidebarMetadata();
       },
       child: ListView.builder(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.paddingOf(context).bottom + (isWide ? 16 : 84),
+        ),
         itemCount:
             _bookmarks.length +
             (!_showingCachedData && _bookmarks.length < _totalCount ? 1 : 0),
@@ -1391,6 +1410,8 @@ class _CachedThumbnailState extends State<_CachedThumbnail> {
             width: 72,
             height: 72,
             fit: BoxFit.cover,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.medium,
             errorBuilder: (_, _, _) => const SizedBox.shrink(),
           ),
         );

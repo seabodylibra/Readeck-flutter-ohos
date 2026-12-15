@@ -27,11 +27,51 @@ class HtmlSanitizer {
 
   /// Removes active content tags, inline JS event handlers (`on*`), and
   /// dangerous URL schemes (`javascript:`, `vbscript:`, `data:text/html`).
-  static String sanitize(String rawHtml) {
+  /// When [stripDuplicateTitle] is provided, removes a redundant leading `<h1>`
+  /// if its text matches the bookmark title already displayed in the header.
+  static String sanitize(String rawHtml, {String? stripDuplicateTitle}) {
     if (rawHtml.trim().isEmpty) return '';
     final fragment = html_parser.parseFragment(rawHtml);
     _cleanNode(fragment);
+    if (stripDuplicateTitle != null && stripDuplicateTitle.trim().isNotEmpty) {
+      _removeDuplicateLeadingH1(fragment, stripDuplicateTitle);
+    }
     return fragment.outerHtml;
+  }
+
+  static void _removeDuplicateLeadingH1(
+    dom.DocumentFragment fragment,
+    String title,
+  ) {
+    final normalizedTitle = _normalizeHeadingText(title);
+    if (normalizedTitle.isEmpty) return;
+
+    dom.Element? firstElement;
+    for (final node in fragment.nodes) {
+      if (node is dom.Text && node.text.trim().isEmpty) continue;
+      if (node is dom.Element) {
+        firstElement = node;
+      }
+      break;
+    }
+    if (firstElement == null) return;
+
+    final h1 = (firstElement.localName ?? '').toLowerCase() == 'h1'
+        ? firstElement
+        : firstElement.querySelector('h1');
+    if (h1 == null) return;
+
+    // Only strip when the h1 appears at the very start of the article body.
+    final leadingText = _normalizeHeadingText(firstElement.text);
+    final h1Text = _normalizeHeadingText(h1.text);
+    if (h1Text == normalizedTitle &&
+        (identical(h1, firstElement) || leadingText.startsWith(h1Text))) {
+      h1.remove();
+    }
+  }
+
+  static String _normalizeHeadingText(String value) {
+    return value.replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
   }
 
   static void _cleanNode(dom.Node node) {

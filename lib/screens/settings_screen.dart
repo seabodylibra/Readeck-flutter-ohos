@@ -21,7 +21,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   static const double _minTtsSpeed = 0.2;
   static const double _maxTtsSpeed = 1.0;
   static const double _normalTtsSpeed = 0.5;
-  static const List<String> _supportedTtsLanguages = ['zh-CN', 'en-US', 'it-IT'];
+  static const List<String> _supportedTtsLanguages = [
+    'auto',
+    'zh-CN',
+    'en-US',
+    'it-IT',
+  ];
 
   static double _engineToDisplay(double engineRate) =>
       engineRate / _normalTtsSpeed;
@@ -39,7 +44,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _savingTtsSpeed = false;
   String? _error;
   String? _aiSettingsError;
-  String _ttsLanguage = 'zh-CN';
+  String _ttsLanguage = 'auto';
   double _ttsSpeed = 0.5;
   int _cacheBytes = 0;
 
@@ -61,11 +66,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       setState(() {
         _ttsLanguage = _supportedTtsLanguages.contains(language)
             ? language!
-            : 'zh-CN';
+            : 'auto';
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _ttsLanguage = 'zh-CN');
+      setState(() => _ttsLanguage = 'auto');
     }
   }
 
@@ -303,9 +308,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
       appBar: AppBar(title: Text(s.settings)),
       body: RefreshIndicator(
         onRefresh: _loadCacheSize,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final horizontalPad = constraints.maxWidth > 852
+                ? (constraints.maxWidth - 820) / 2
+                : 16.0;
+            return ListView(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPad,
+                16,
+                horizontalPad,
+                24 + MediaQuery.paddingOf(context).bottom,
+              ),
+              children: [
             if (prefsCtrl != null)
               ListenableBuilder(
                 listenable: prefsCtrl,
@@ -409,10 +424,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             : (value) {
                                 if (value != null) _saveTtsLanguage(value);
                               },
-                        items: const [
-                          DropdownMenuItem(value: 'zh-CN', child: Text('中文 (简体)')),
-                          DropdownMenuItem(value: 'en-US', child: Text('English')),
-                          DropdownMenuItem(value: 'it-IT', child: Text('Italiano')),
+                        items: [
+                          DropdownMenuItem(
+                            value: 'auto',
+                            child: Text(
+                              s.t('自动（跟随文章）', 'Auto (match article)'),
+                            ),
+                          ),
+                          const DropdownMenuItem(
+                            value: 'zh-CN',
+                            child: Text('中文 (简体)'),
+                          ),
+                          const DropdownMenuItem(
+                            value: 'en-US',
+                            child: Text('English'),
+                          ),
+                          const DropdownMenuItem(
+                            value: 'it-IT',
+                            child: Text('Italiano'),
+                          ),
                         ],
                       ),
                     ),
@@ -599,6 +629,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ],
+        );
+          },
         ),
       ),
     );

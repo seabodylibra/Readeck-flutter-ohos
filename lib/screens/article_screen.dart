@@ -58,7 +58,9 @@ class _ArticleScreenState extends State<ArticleScreen>
   late final ArticleSummaryService _summaryService;
   late final AuthStorage _authStorage;
   late final ArticleTtsService _ttsService;
+  late final _ReadeckHtmlWidgetFactory _htmlFactory;
   final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<int> _progressNotifier = ValueNotifier<int>(0);
 
   late Bookmark _bookmark;
   String? _html;
@@ -74,11 +76,10 @@ class _ArticleScreenState extends State<ArticleScreen>
   int _ttsOffset = 0;
   List<TtsChunk> _ttsChunks = const [];
   int _ttsChunkIndex = 0;
-  String _preferredTtsLanguage = 'zh-CN';
+  String _preferredTtsLanguage = 'auto';
   bool _fromCache = false;
   String? _error;
   bool _restoredScroll = false;
-  int _currentProgress = 0;
   int _lastSyncedProgress = 0;
   Timer? _progressDebounce;
 
@@ -87,8 +88,12 @@ class _ArticleScreenState extends State<ArticleScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _bookmark = widget.bookmark;
-    _currentProgress = _bookmark.readProgress;
+    _progressNotifier.value = _bookmark.readProgress;
     _lastSyncedProgress = _bookmark.readProgress;
+    _htmlFactory = _ReadeckHtmlWidgetFactory(
+      session: widget.session,
+      onTapImage: _openImageViewer,
+    );
     _articleCacheDb = ArticleCacheDatabase();
     _bookmarkCacheDb = BookmarkCacheDatabase();
     _articleRepository = ArticleRepository(
@@ -114,7 +119,7 @@ class _ArticleScreenState extends State<ArticleScreen>
       _ttsService.stop();
       setState(() {
         _bookmark = widget.bookmark;
-        _currentProgress = _bookmark.readProgress;
+        _progressNotifier.value = _bookmark.readProgress;
         _lastSyncedProgress = _bookmark.readProgress;
         _restoredScroll = false;
         _ttsPlaying = false;
@@ -140,6 +145,7 @@ class _ArticleScreenState extends State<ArticleScreen>
     unawaited(_flushProgress());
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _progressNotifier.dispose();
     _summaryService.dispose();
     _ttsService.stop();
     _articleCacheDb.dispose();
@@ -154,8 +160,10 @@ class _ArticleScreenState extends State<ArticleScreen>
     final pct = ((_scrollController.offset / maxScroll) * 100)
         .round()
         .clamp(0, 100);
-    if (pct != _currentProgress) {
-      setState(() => _currentProgress = pct);
+    if (pct != _progressNotifier.value) {
+      // Update ValueNotifier directly instead of calling setState so scrolling
+      // stays at 120Hz without rebuilding the full HtmlWidget tree.
+      _progressNotifier.value = pct;
       _progressDebounce?.cancel();
       _progressDebounce = Timer(const Duration(seconds: 2), () {
         unawaited(_flushProgress());
@@ -164,8 +172,8 @@ class _ArticleScreenState extends State<ArticleScreen>
   }
 
   Future<void> _flushProgress() async {
-    if (_currentProgress == _lastSyncedProgress) return;
-    final progressToSync = _currentProgress;
+    final progressToSync = _progressNotifier.value;
+    if (progressToSync == _lastSyncedProgress) return;
     _lastSyncedProgress = progressToSync;
     try {
       await _bookmarkCacheDb.updateBookmarkLocal(
@@ -177,9 +185,7 @@ class _ArticleScreenState extends State<ArticleScreen>
         readProgress: progressToSync,
       );
       final updated = _bookmark.copyWith(readProgress: progressToSync);
-      if (mounted) {
-        setState(() => _bookmark = updated);
-      }
+      _bookmark = updated;
       widget.onBookmarkUpdated?.call(updated);
     } catch (_) {
       // Offline or transient error: local SQLite already has latest progress.
@@ -223,14 +229,41 @@ class _ArticleScreenState extends State<ArticleScreen>
       if (!mounted) return;
       setState(() {
         _preferredTtsLanguage =
-            (value == 'zh-CN' || value == 'en-US' || value == 'it-IT')
+            (value == 'auto' ||
+                value == 'zh-CN' ||
+                value == 'en-US' ||
+                value == 'it-IT')
             ? value!
-            : 'zh-CN';
+            : 'auto';
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() => _preferredTtsLanguage = 'zh-CN');
+      setState(() => _preferredTtsLanguage = 'auto');
     }
+  }
+
+  String _resolveTtsLanguage(String text) {
+    if (_preferredTtsLanguage != 'auto') {
+      return _preferredTtsLanguage;
+    }
+    final combined = '${_bookmark.title}\n$text';
+    final sample = combined.length > 600 ? combined.substring(0, 600) : combined;
+    var cjkCount = 0;
+    var letterCount = 0;
+    for (final rune in sample.runes) {
+      if ((rune >= 0x4E00 && rune <= 0x9FFF) ||
+          (rune >= 0x3400 && rune <= 0x4DBF)) {
+        cjkCount++;
+        letterCount++;
+      } else if ((rune >= 0x41 && rune <= 0x5A) ||
+          (rune >= 0x61 && rune <= 0x7A)) {
+        letterCount++;
+      }
+    }
+    if (letterCount > 0 && (cjkCount / letterCount) >= 0.12) {
+      return 'zh-CN';
+    }
+    return 'en-US';
   }
 
   Future<void> _loadPreferredTtsSpeed() async {
@@ -246,7 +279,7 @@ class _ArticleScreenState extends State<ArticleScreen>
   }
 
   void _onTtsCompleted() {
-    if (!mounted || _activeLanguage == null) return;
+    if (!mounted || !_ttsPlaying || _activeLanguage == null) return;
     if (_ttsChunkIndex + 1 < _ttsChunks.length) {
       final nextIndex = _ttsChunkIndex + 1;
       _continueTtsChunk(nextIndex, _ttsChunks[nextIndex]);
@@ -303,7 +336,7 @@ class _ArticleScreenState extends State<ArticleScreen>
     );
   }
 
-  Future<void> _playOrPauseTts(String languageCode) async {
+  Future<void> _playOrPauseTts(String requestedLanguageCode) async {
     if (_loading || _html == null || !_ttsReady || _ttsBusy) return;
     final s = AppStrings.of(context);
     setState(() => _ttsBusy = true);
@@ -320,7 +353,12 @@ class _ArticleScreenState extends State<ArticleScreen>
         return;
       }
 
+      final languageCode = requestedLanguageCode == 'auto'
+          ? _resolveTtsLanguage(text)
+          : requestedLanguageCode;
+
       if (_ttsPlaying && _activeLanguage == languageCode) {
+        setState(() => _ttsPlaying = false);
         await _ttsService.pause();
         await _articleRepository.saveTtsState(
           id: _bookmark.id,
@@ -329,8 +367,6 @@ class _ArticleScreenState extends State<ArticleScreen>
           offset: _ttsOffset,
           isPaused: true,
         );
-        if (!mounted) return;
-        setState(() => _ttsPlaying = false);
         return;
       }
 
@@ -381,12 +417,14 @@ class _ArticleScreenState extends State<ArticleScreen>
   }
 
   Future<void> _stopTts() async {
-    await _ttsService.stop();
-    if (!mounted) return;
     setState(() {
       _ttsPlaying = false;
       _ttsBusy = false;
+      _activeLanguage = null;
+      _ttsChunks = const [];
+      _ttsChunkIndex = 0;
     });
+    await _ttsService.stop();
   }
 
   Future<void> _summarizeArticle() async {
@@ -481,7 +519,10 @@ class _ArticleScreenState extends State<ArticleScreen>
       if (!mounted) return;
       setState(() {
         _html = result.html;
-        _sanitizedHtml = HtmlSanitizer.sanitize(result.html);
+        _sanitizedHtml = HtmlSanitizer.sanitize(
+          result.html,
+          stripDuplicateTitle: _bookmark.title,
+        );
         _fromCache = result.fromCache;
         _loading = false;
       });
@@ -1002,6 +1043,7 @@ class _ArticleScreenState extends State<ArticleScreen>
     return Scaffold(
       backgroundColor: bgColor,
       appBar: AppBar(
+        primary: !widget.embedded,
         automaticallyImplyLeading: !widget.embedded,
         title: Text(_bookmark.title, overflow: TextOverflow.ellipsis),
         actions: [
@@ -1128,13 +1170,16 @@ class _ArticleScreenState extends State<ArticleScreen>
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(3),
-          child: LinearProgressIndicator(
-            value: _currentProgress / 100.0,
-            minHeight: 3,
+          child: ValueListenableBuilder<int>(
+            valueListenable: _progressNotifier,
+            builder: (context, progress, _) => LinearProgressIndicator(
+              value: progress / 100.0,
+              minHeight: 3,
+            ),
           ),
         ),
       ),
-      body: SafeArea(child: _buildBody(context, prefs, fgColor)),
+      body: _buildBody(context, prefs, fgColor),
       bottomNavigationBar: _ttsPlaying
           ? Material(
               elevation: 4,
@@ -1152,13 +1197,14 @@ class _ArticleScreenState extends State<ArticleScreen>
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          '${s.t('正在朗读', 'Reading aloud')} ($_preferredTtsLanguage)',
+                          '${s.t('正在朗读', 'Reading aloud')} (${_activeLanguage ?? _preferredTtsLanguage})',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       IconButton(
                         icon: const Icon(Icons.pause),
-                        onPressed: () => _playOrPauseTts(_preferredTtsLanguage),
+                        onPressed: () =>
+                            _playOrPauseTts(_activeLanguage ?? _preferredTtsLanguage),
                       ),
                       IconButton(
                         icon: const Icon(Icons.stop),
@@ -1206,6 +1252,8 @@ class _ArticleScreenState extends State<ArticleScreen>
       );
     }
 
+    final bottomInset = _ttsPlaying ? 16.0 : MediaQuery.paddingOf(context).bottom;
+
     return Column(
       children: [
         if (_fromCache)
@@ -1221,80 +1269,107 @@ class _ArticleScreenState extends State<ArticleScreen>
             ),
           ),
         Expanded(
-          child: Scrollbar(
-            controller: _scrollController,
-            child: SingleChildScrollView(
-              controller: _scrollController,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 740),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _bookmark.title,
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(
-                              fontWeight: FontWeight.bold,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final horizontalPad = constraints.maxWidth > 780
+                  ? (constraints.maxWidth - 740) / 2
+                  : 20.0;
+              return Scrollbar(
+                controller: _scrollController,
+                child: SelectionArea(
+                  child: RepaintBoundary(
+                    child: CustomScrollView(
+                      controller: _scrollController,
+                      slivers: [
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            horizontalPad,
+                            16,
+                            horizontalPad,
+                            0,
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _bookmark.title,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineSmall
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                        color: fgColor,
+                                      ),
+                                ),
+                                const SizedBox(height: 8),
+                                ValueListenableBuilder<int>(
+                                  valueListenable: _progressNotifier,
+                                  builder: (context, progress, _) => Text(
+                                    [
+                                      if (_bookmark.siteName.isNotEmpty)
+                                        _bookmark.siteName,
+                                      if (_bookmark.readingTime > 0)
+                                        s.minRead(_bookmark.readingTime),
+                                      s.readProgressLabel(progress),
+                                    ].join(' · '),
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: fgColor?.withValues(alpha: 0.7),
+                                        ),
+                                  ),
+                                ),
+                                if (_bookmark.labels.isNotEmpty) ...[
+                                  const SizedBox(height: 8),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    children: _bookmark.labels
+                                        .map((label) => Chip(label: Text(label)))
+                                        .toList(),
+                                  ),
+                                ],
+                                const Divider(height: 28),
+                              ],
+                            ),
+                          ),
+                        ),
+                        SliverPadding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: horizontalPad,
+                          ),
+                          sliver: HtmlWidget(
+                            _sanitizedHtml ?? '',
+                            renderMode: RenderMode.sliverList,
+                            baseUrl: Uri.parse(widget.session.baseUrl),
+                            textStyle: TextStyle(
+                              fontSize: prefs.readerFontSize,
+                              height: prefs.readerLineHeight,
                               color: fgColor,
                             ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        [
-                          if (_bookmark.siteName.isNotEmpty) _bookmark.siteName,
-                          if (_bookmark.readingTime > 0)
-                            s.minRead(_bookmark.readingTime),
-                          s.readProgressLabel(_currentProgress),
-                        ].join(' · '),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: fgColor?.withValues(alpha: 0.7),
+                            factoryBuilder: () => _htmlFactory,
+                            onTapUrl: (url) async {
+                              if (!HtmlSanitizer.isSafeUrl(url)) return true;
+                              final uri = Uri.tryParse(url);
+                              if (uri != null && await canLaunchUrl(uri)) {
+                                await launchUrl(
+                                  uri,
+                                  mode: LaunchMode.externalApplication,
+                                );
+                              }
+                              return true;
+                            },
+                          ),
                         ),
-                      ),
-                      if (_bookmark.labels.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: _bookmark.labels
-                              .map((label) => Chip(label: Text(label)))
-                              .toList(),
+                        SliverToBoxAdapter(
+                          child: SizedBox(height: 56 + bottomInset),
                         ),
                       ],
-                      const Divider(height: 28),
-                      SelectionArea(
-                        child: HtmlWidget(
-                          _sanitizedHtml ?? '',
-                          baseUrl: Uri.parse(widget.session.baseUrl),
-                          textStyle: TextStyle(
-                            fontSize: prefs.readerFontSize,
-                            height: prefs.readerLineHeight,
-                            color: fgColor,
-                          ),
-                          factoryBuilder: () => _ReadeckHtmlWidgetFactory(
-                            session: widget.session,
-                            onTapImage: _openImageViewer,
-                          ),
-                          onTapUrl: (url) async {
-                            if (!HtmlSanitizer.isSafeUrl(url)) return true;
-                            final uri = Uri.tryParse(url);
-                            if (uri != null && await canLaunchUrl(uri)) {
-                              await launchUrl(
-                                uri,
-                                mode: LaunchMode.externalApplication,
-                              );
-                            }
-                            return true;
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 48),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ],
@@ -1411,7 +1486,12 @@ class _AuthenticatedCachedImageState extends State<_AuthenticatedCachedImage> {
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.memory(bytes, fit: BoxFit.contain),
+              child: Image.memory(
+                bytes,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+                filterQuality: FilterQuality.medium,
+              ),
             ),
           ),
         );

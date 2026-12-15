@@ -35,6 +35,22 @@ void main() {
       expect(clean, contains('/api/bookmarks/1/resources/a.png'));
     });
 
+    test('strips redundant leading h1 matching bookmark title', () {
+      const html = '<article><h1>How to fix your life</h1><p>Body text</p></article>';
+      final stripped = HtmlSanitizer.sanitize(
+        html,
+        stripDuplicateTitle: 'How to fix your life',
+      );
+      expect(stripped, isNot(contains('<h1')));
+      expect(stripped, contains('Body text'));
+
+      final kept = HtmlSanitizer.sanitize(
+        html,
+        stripDuplicateTitle: 'Different title',
+      );
+      expect(kept, contains('<h1>How to fix your life</h1>'));
+    });
+
     test('enforces strict same-origin check for Authorization headers', () {
       expect(
         HtmlSanitizer.isSameOrigin(

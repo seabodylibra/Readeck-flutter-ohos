@@ -85,6 +85,18 @@
   - `requestPermissions`: 仅 `ohos.permission.INTERNET`、`ohos.permission.GET_NETWORK_INFO`
   - `skills`: 3 组（主桌面入口、`readeck://oauth/callback` Deep Link、`ohos.want.action.sendData` 系统分享接收）
 
-### 4.4 真机运行截图与实机性能测试边界
+### 4.4 真机实测验收报告（HUAWEI MatePad Pro，HarmonyOS 7.0.0.111 / API 26）
 
-- 本机 `hdc list targets` 返回 `[Empty]`（无已授权真机或模拟器连接），因此**本次未采集真机运行截图、真机冷启动毫秒数或真机帧率/RSS 内存读数**。相关真机验收步骤与采集方法已记录于 `README_OHOS.md` 与 `KNOWN_ISSUES.md`，在连接并签名安装到 HarmonyOS 设备后即可直接复核。
+已通过局域网 HDC + HoKit 一键重签侧载在真实平板设备（**HUAWEI MatePad Pro `MRDI-W10`**，`2800×1840`，`densityPixels: 2.125`，`144Hz`）完成全链路真机测试与多轮修复复测（`0.3.4+2` → `0.3.4+3` → `0.3.4+4` → `0.3.4+5`）：
+
+| 真机验证项 | 实测结果 | 证据 / 说明 |
+|---|---|---|
+| 冷启动与凭据持久化 (`@kit.AssetStoreKit`) | **PASS** | 修复 `flutter_secure_storage` 11.2.0 的 `TargetPlatform.ohos` 抛出 `UnsupportedError` 后（引入 `OhosSecureStorageBridge`），冷重启直接恢复登录会话，无需重登 |
+| OAuth2 PKCE 浏览器登录与回调回跳 | **PASS** | 实机发现 `module.json5` `uris.path` 带前导 `/` 导致 `BMSQuery: no matching abilityInfo`；改为 `"path": "callback"` 后，系统浏览器授权完成自动跳回应用并完成登录 |
+| 本地 musl `libsqlite3.so` 离线库 | **PASS** | 零 `dlopen` / 符号报错；书签列表、中文搜索、阅读进度、文章 HTML 与图片缓存真实落盘（设置页实测离线缓存 `748 KB`） |
+| 平板双栏布局与沉浸式底栏 | **PASS** | `EntryAbility.onWindowStageCreate` 开启 `setWindowLayoutFullScreen(true)` + 透明系统栏，`Index.ets` 开启 `.expandSafeArea`，Flutter 开启 `edgeToEdge`；平板模式下 `+` 按钮移入左侧 `NavigationRail` 顶部，彻底消除对正文与 TTS 停止按钮的遮挡 |
+| 文章阅读、插图与高刷滚动优化 | **PASS** | 自动去重与书签标题重复的首个 `<h1>`；`_onScroll` 改用 `ValueNotifier<int>` 消除滚动期间整页 `setState`，文章主体改用 `CustomScrollView` + `RenderMode.sliverList` 惰性渲染 + 复用 `WidgetFactory` |
+| 离线 TTS 朗读 (`@kit.CoreSpeechKit`) | **PASS** | 实机识别 `ohos.CoreSpeechKit`（`zh-CN`/`en-US`）；新增「自动（跟随文章）」默认语种（英文长文自动切 `en-US`）；修复点击停止后底层滞后 `onComplete` 触发下一段续播的竞态 Bug，停止后彻底静音 |
+| 原生系统分享 (`@kit.ShareKit`) | **PASS** | 文章菜单点击「分享链接」成功拉起鸿蒙原生系统分享面板（含链接预览、Huawei Share、微信、超级中转站等） |
+| 设置页、高亮页与隐私开关 | **PASS** | 平板设置页 820dp 居中卡片布局；高亮颜色标签中英文规范化；第三方 AI 摘要默认关闭 |
+| 真机内存占用采样 (`hidumper --mem`，Debug JIT) | **已采样** | 双栏渲染含大图文章时：Dart Heap `22.5 MB`，ArkTS Heap `10.9 MB`，Native Heap `127.0 MB`，GPU Graph `132.3 MB`（Debug 模式包含 `69.2 MB` `.hap` 与 JIT 调试映射，后续切 Release AOT 后将显著下降） |

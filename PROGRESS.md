@@ -34,3 +34,14 @@
   - 完成 `llvm-readelf` ELF 审计：`libs/arm64-v8a/libsqlite3.so` 为纯 AArch64 OpenHarmony musl（仅依赖 `libc.so`，无 `GLIBC`/`fcntl64` 污染，导出符号完整）。
   - 实测并记录 `Flutter 3.47.7-ohos-1.0.0` 本机缓存中 `gen_snapshot`（Kernel 130）与 Dart 3.13.3（Kernel 138）不匹配导致 Release AOT 报错的问题，并修复 `build_ohos.ps1` 杜绝旧产物误判。
   - 交付完整文档：`AGENTS.md`、`PLAN.md`、`PROGRESS.md`、`FEATURES.md`、`DEPENDENCIES.md`、`TEST_REPORT.md`、`KNOWN_ISSUES.md`、`README_OHOS.md`，并清理所有临时目录与崩溃日志。
+
+- **阶段 8 — HUAWEI MatePad Pro 真机联调、Bug 闭环修复与体验打磨（已完成，`0.3.4+2` → `0.3.4+5`）**
+  - **修复冷启动安全存储报错 (`f1b266d`, `0.3.4+2`)**：引入 `OhosSecureStorageBridge` 绕过 `flutter_secure_storage` 11.2.0 在 `TargetPlatform.ohos` 抛出的 `UnsupportedError`，加固 `SecureStoragePlugin.ets` 同步异常捕获，补全 `zh-Hans` 区域配置。
+  - **修复 OAuth 浏览器回调无法跳回应用 (`ea11039`, `0.3.4+3`)**：通过平板 `hilog` 与 `aa start` 定位并移除 `module.json5` `uris.path` 前导斜杠（`"/callback"` → `"callback"`），补全系统分享无 `scheme` 的 `type` 声明，加固 `AppLinksPlugin.ets` 事件缓冲。
+  - **修复滚动掉帧、沉浸式底栏与平板交互细节 (`0.3.4+4`)**：
+    - `EntryAbility.ets` + `Index.ets` + `lib/main.dart` 开启鸿蒙真·全屏沉浸式底栏与状态栏；
+    - `ArticleScreen` 滚动进度改用 `ValueNotifier<int>`（滚动全程 0 次 `setState`），正文改用 `CustomScrollView` + `RenderMode.sliverList` 惰性渲染并复用 `WidgetFactory`；
+    - 平板宽屏 `+` 添加书签按钮移入左侧 `NavigationRail` 顶部，消除对正文与 TTS 停止按钮的遮挡；
+    - `HtmlSanitizer` 自动去重与书签标题重复的首个 `<h1>`；
+    - TTS 新增「自动（跟随文章）」默认语种（英文文章自动使用 `en-US`）；优化平板设置页 820dp 居中布局与高亮颜色标签本地化。
+  - **修复 TTS 停止后幽灵续播竞态 (`0.3.4+5`)**：在 `TtsPlugin.ets`（请求 ID + `stopped` 过滤）与 `ArticleScreen` 双重拦截停止/暂停后的滞后 `onComplete` 回调，实机日志确认停止后彻底静音；同步实测原生 `@kit.ShareKit` 系统分享面板正常拉起。

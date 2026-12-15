@@ -14,7 +14,12 @@ struct Index {
   build() {
     Column() {
       FlutterPage({ viewId: this.viewId })
+        .width('100%')
+        .height('100%')
     }
+    .width('100%')
+    .height('100%')
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
   }
 
   onBackPress(): boolean {

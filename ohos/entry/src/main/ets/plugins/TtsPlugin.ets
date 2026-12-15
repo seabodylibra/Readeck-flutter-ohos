@@ -20,6 +20,8 @@ export default class TtsPlugin implements FlutterPlugin, MethodCallHandler {
   private volume: number = 1.0;
   private pitch: number = 1.0;
   private requestCounter: number = 0;
+  private activeRequestId: string = '';
+  private stopped: boolean = false;
 
   getUniqueClassName(): string {
     return 'TtsPlugin';
@@ -164,19 +166,28 @@ export default class TtsPlugin implements FlutterPlugin, MethodCallHandler {
 
   private attachListener(engine: textToSpeech.TextToSpeechEngine): void {
     const listener: textToSpeech.SpeakListener = {
-      onStart: (_requestId: string, _response: textToSpeech.StartResponse) => {
-        this.channel?.invokeMethod('speak.onStart', null);
+      onStart: (requestId: string, _response: textToSpeech.StartResponse) => {
+        if (!this.stopped && requestId === this.activeRequestId) {
+          this.channel?.invokeMethod('speak.onStart', null);
+        }
       },
-      onComplete: (_requestId: string, response: textToSpeech.CompleteResponse) => {
-        if (response.type === 1) {
+      onComplete: (requestId: string, response: textToSpeech.CompleteResponse) => {
+        if (!this.stopped && requestId === this.activeRequestId && response.type === 1) {
+          this.activeRequestId = '';
           this.channel?.invokeMethod('speak.onComplete', null);
         }
       },
-      onStop: (_requestId: string, _response: textToSpeech.StopResponse) => {
+      onStop: (requestId: string, _response: textToSpeech.StopResponse) => {
+        if (requestId === this.activeRequestId) {
+          this.activeRequestId = '';
+        }
         this.channel?.invokeMethod('speak.onCancel', null);
       },
-      onError: (_requestId: string, errorCode: number, errorMessage: string) => {
-        this.channel?.invokeMethod('speak.onError', `${errorCode}: ${errorMessage}`);
+      onError: (requestId: string, errorCode: number, errorMessage: string) => {
+        if (!this.stopped && requestId === this.activeRequestId) {
+          this.activeRequestId = '';
+          this.channel?.invokeMethod('speak.onError', `${errorCode}: ${errorMessage}`);
+        }
       },
     };
     engine.setListener(listener);
@@ -186,6 +197,8 @@ export default class TtsPlugin implements FlutterPlugin, MethodCallHandler {
     this.ensureEngine(this.language).then((engine: textToSpeech.TextToSpeechEngine) => {
       try {
         if (engine.isBusy()) {
+          this.stopped = true;
+          this.activeRequestId = '';
           engine.stop();
         }
       } catch (_e) {
@@ -193,6 +206,8 @@ export default class TtsPlugin implements FlutterPlugin, MethodCallHandler {
       }
       this.requestCounter += 1;
       const reqId = `readeck${this.requestCounter}`;
+      this.stopped = false;
+      this.activeRequestId = reqId;
       // Flutter speechRate 0.5 == 1.0x normal; CoreSpeechKit speed 0.5..2.0 (normal 1.0).
       const speed = Math.max(0.5, Math.min(2.0, this.speechRate * 2.0));
       const vol = Math.max(0, Math.min(2, Math.round(this.volume * 2)));
@@ -241,6 +256,8 @@ export default class TtsPlugin implements FlutterPlugin, MethodCallHandler {
   }
 
   private stopCurrent(): void {
+    this.stopped = true;
+    this.activeRequestId = '';
     if (this.engine !== null) {
       try {
         this.engine.stop();
@@ -251,6 +268,8 @@ export default class TtsPlugin implements FlutterPlugin, MethodCallHandler {
   }
 
   private shutdownEngine(): void {
+    this.stopped = true;
+    this.activeRequestId = '';
     if (this.engine !== null) {
       try {
         this.engine.stop();

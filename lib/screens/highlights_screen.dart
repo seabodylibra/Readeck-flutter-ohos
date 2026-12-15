@@ -21,6 +21,20 @@ Color annotationAccentColor(String colorName) {
   }
 }
 
+String annotationColorLabel(AppStrings s, String colorName) {
+  switch (colorName.toLowerCase()) {
+    case 'blue':
+      return s.t('蓝色', 'Blue');
+    case 'green':
+      return s.t('绿色', 'Green');
+    case 'red':
+      return s.t('红色', 'Red');
+    case 'yellow':
+    default:
+      return s.t('黄色', 'Yellow');
+  }
+}
+
 class HighlightsScreen extends StatefulWidget {
   final ReadeckApi api;
   final void Function(String bookmarkId)? onOpenBookmarkId;
@@ -189,7 +203,7 @@ class _HighlightsScreenState extends State<HighlightsScreen> {
                       radius: 6,
                       backgroundColor: annotationAccentColor(c),
                     ),
-                    label: Text(c),
+                    label: Text(annotationColorLabel(s, c)),
                     selected: _selectedColor == c,
                     onSelected: (_) {
                       setState(
@@ -227,7 +241,12 @@ class _HighlightsScreenState extends State<HighlightsScreen> {
                 : RefreshIndicator(
                     onRefresh: _load,
                     child: ListView.separated(
-                      padding: const EdgeInsets.all(16),
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        16,
+                        16,
+                        24 + MediaQuery.paddingOf(context).bottom,
+                      ),
                       itemCount: _items.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (context, index) {
