@@ -87,15 +87,15 @@ class OhosShareBridge {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return null;
     final regex = RegExp(
-      r'https?://[^\s<>"{}|\\^`\[\]]+',
+      r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+",
       caseSensitive: false,
     );
     final match = regex.firstMatch(trimmed);
     if (match == null) return null;
     var url = match.group(0)!;
-    // Strip trailing Chinese/ASCII punctuation commonly glued to shared links.
+    // Strip trailing ASCII punctuation commonly glued to shared links.
     while (url.isNotEmpty &&
-        const [')', ']', '}', '.', ',', ';', '!', '?', '。', '，', '）', '】', '》']
+        const [')', ']', '}', '.', ',', ';', '!', '?', "'"]
             .contains(url[url.length - 1])) {
       url = url.substring(0, url.length - 1);
     }
