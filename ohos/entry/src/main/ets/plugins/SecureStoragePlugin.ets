@@ -18,7 +18,7 @@ const VERSION_PREFIX_BYTE: number = 0x01;
 
 export default class SecureStoragePlugin implements FlutterPlugin, MethodCallHandler {
   private channel: MethodChannel | null = null;
-  private encoder: util.TextEncoder = new util.TextEncoder();
+  private encoder: util.TextEncoder = util.TextEncoder.create('utf-8');
   private decoder: util.TextDecoder = util.TextDecoder.create('utf-8');
 
   getUniqueClassName(): string {
@@ -39,31 +39,36 @@ export default class SecureStoragePlugin implements FlutterPlugin, MethodCallHan
   }
 
   onMethodCall(call: MethodCall, result: MethodResult): void {
-    switch (call.method) {
-      case 'write':
-        this.handleWrite(call, result);
-        break;
-      case 'read':
-        this.handleRead(call, result);
-        break;
-      case 'delete':
-        this.handleDelete(call, result);
-        break;
-      case 'containsKey':
-        this.handleContainsKey(call, result);
-        break;
-      case 'readAll':
-        this.handleReadAll(result);
-        break;
-      case 'deleteAll':
-        this.handleDeleteAll(result);
-        break;
-      case 'checkUpgradeStatus':
-        result.success(null);
-        break;
-      default:
-        result.notImplemented();
-        break;
+    try {
+      switch (call.method) {
+        case 'write':
+          this.handleWrite(call, result);
+          break;
+        case 'read':
+          this.handleRead(call, result);
+          break;
+        case 'delete':
+          this.handleDelete(call, result);
+          break;
+        case 'containsKey':
+          this.handleContainsKey(call, result);
+          break;
+        case 'readAll':
+          this.handleReadAll(result);
+          break;
+        case 'deleteAll':
+          this.handleDeleteAll(result);
+          break;
+        case 'checkUpgradeStatus':
+          result.success(null);
+          break;
+        default:
+          result.notImplemented();
+          break;
+      }
+    } catch (syncErr) {
+      const err = syncErr as BusinessError;
+      result.error('ASSET_SYNC_ERROR', `${err.code ?? ''}: ${err.message ?? syncErr}`, null);
     }
   }
 
@@ -111,11 +116,16 @@ export default class SecureStoragePlugin implements FlutterPlugin, MethodCallHan
     attrs.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_FIRST_UNLOCKED);
     attrs.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.OVERWRITE);
 
-    asset.add(attrs).then(() => {
-      result.success(null);
-    }).catch((err: BusinessError) => {
+    try {
+      asset.add(attrs).then(() => {
+        result.success(null);
+      }).catch((err: BusinessError) => {
+        result.error('ASSET_WRITE_ERROR', `${err.code}: ${err.message}`, null);
+      });
+    } catch (syncErr) {
+      const err = syncErr as BusinessError;
       result.error('ASSET_WRITE_ERROR', `${err.code}: ${err.message}`, null);
-    });
+    }
   }
 
   private handleRead(call: MethodCall, result: MethodResult): void {
@@ -129,24 +139,33 @@ export default class SecureStoragePlugin implements FlutterPlugin, MethodCallHan
     query.set(asset.Tag.ALIAS, this.aliasBytes(key));
     query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ALL);
 
-    asset.query(query).then((list: Array<asset.AssetMap>) => {
-      if (list.length === 0) {
-        result.success(null);
-        return;
-      }
-      const secret = list[0].get(asset.Tag.SECRET) as Uint8Array | undefined;
-      if (!secret) {
-        result.success(null);
-        return;
-      }
-      result.success(this.decodeSecret(secret));
-    }).catch((err: BusinessError) => {
+    try {
+      asset.query(query).then((list: Array<asset.AssetMap>) => {
+        if (list.length === 0) {
+          result.success(null);
+          return;
+        }
+        const secret = list[0].get(asset.Tag.SECRET) as Uint8Array | undefined;
+        if (!secret) {
+          result.success(null);
+          return;
+        }
+        result.success(this.decodeSecret(secret));
+      }).catch((err: BusinessError) => {
+        if (err.code === asset.ErrorCode.NOT_FOUND) {
+          result.success(null);
+        } else {
+          result.error('ASSET_READ_ERROR', `${err.code}: ${err.message}`, null);
+        }
+      });
+    } catch (syncErr) {
+      const err = syncErr as BusinessError;
       if (err.code === asset.ErrorCode.NOT_FOUND) {
         result.success(null);
       } else {
         result.error('ASSET_READ_ERROR', `${err.code}: ${err.message}`, null);
       }
-    });
+    }
   }
 
   private handleDelete(call: MethodCall, result: MethodResult): void {
@@ -166,12 +185,20 @@ export default class SecureStoragePlugin implements FlutterPlugin, MethodCallHan
   private removeByKey(key: string): Promise<void> {
     const query: asset.AssetMap = new Map();
     query.set(asset.Tag.ALIAS, this.aliasBytes(key));
-    return asset.remove(query).catch((err: BusinessError) => {
+    try {
+      return asset.remove(query).catch((err: BusinessError) => {
+        if (err.code === asset.ErrorCode.NOT_FOUND) {
+          return;
+        }
+        throw new Error(`${err.code}: ${err.message}`);
+      });
+    } catch (syncErr) {
+      const err = syncErr as BusinessError;
       if (err.code === asset.ErrorCode.NOT_FOUND) {
-        return;
+        return Promise.resolve();
       }
-      throw new Error(`${err.code}: ${err.message}`);
-    });
+      return Promise.reject(new Error(`${err.code}: ${err.message}`));
+    }
   }
 
   private handleContainsKey(call: MethodCall, result: MethodResult): void {
@@ -185,15 +212,24 @@ export default class SecureStoragePlugin implements FlutterPlugin, MethodCallHan
     query.set(asset.Tag.ALIAS, this.aliasBytes(key));
     query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ATTRIBUTES);
 
-    asset.query(query).then((list: Array<asset.AssetMap>) => {
-      result.success(list.length > 0);
-    }).catch((err: BusinessError) => {
+    try {
+      asset.query(query).then((list: Array<asset.AssetMap>) => {
+        result.success(list.length > 0);
+      }).catch((err: BusinessError) => {
+        if (err.code === asset.ErrorCode.NOT_FOUND) {
+          result.success(false);
+        } else {
+          result.error('ASSET_CONTAINS_ERROR', `${err.code}: ${err.message}`, null);
+        }
+      });
+    } catch (syncErr) {
+      const err = syncErr as BusinessError;
       if (err.code === asset.ErrorCode.NOT_FOUND) {
         result.success(false);
       } else {
         result.error('ASSET_CONTAINS_ERROR', `${err.code}: ${err.message}`, null);
       }
-    });
+    }
   }
 
   private handleReadAll(result: MethodResult): void {
@@ -201,53 +237,71 @@ export default class SecureStoragePlugin implements FlutterPlugin, MethodCallHan
     query.set(asset.Tag.DATA_LABEL_NORMAL_1, this.encodeText(NAMESPACE_LABEL));
     query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ATTRIBUTES);
 
-    asset.query(query).then(async (list: Array<asset.AssetMap>) => {
-      const output: Map<string, string> = new Map();
-      for (const item of list) {
-        const aliasBytes = item.get(asset.Tag.ALIAS) as Uint8Array | undefined;
-        if (!aliasBytes) {
-          continue;
-        }
-        const alias = this.decoder.decodeToString(aliasBytes);
-        if (!alias.startsWith(ALIAS_PREFIX)) {
-          continue;
-        }
-        const singleQuery: asset.AssetMap = new Map();
-        singleQuery.set(asset.Tag.ALIAS, aliasBytes);
-        singleQuery.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ALL);
-        try {
-          const singleRes = await asset.query(singleQuery);
-          if (singleRes.length > 0) {
-            const secret = singleRes[0].get(asset.Tag.SECRET) as Uint8Array | undefined;
-            if (secret) {
-              output.set(alias.substring(ALIAS_PREFIX.length), this.decodeSecret(secret));
-            }
+    try {
+      asset.query(query).then(async (list: Array<asset.AssetMap>) => {
+        const output: Map<string, string> = new Map();
+        for (const item of list) {
+          const aliasBytes = item.get(asset.Tag.ALIAS) as Uint8Array | undefined;
+          if (!aliasBytes) {
+            continue;
           }
-        } catch (_e) {
-          // Skip individual unreadable asset.
+          const alias = this.decoder.decodeToString(aliasBytes);
+          if (!alias.startsWith(ALIAS_PREFIX)) {
+            continue;
+          }
+          const singleQuery: asset.AssetMap = new Map();
+          singleQuery.set(asset.Tag.ALIAS, aliasBytes);
+          singleQuery.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ALL);
+          try {
+            const singleRes = await asset.query(singleQuery);
+            if (singleRes.length > 0) {
+              const secret = singleRes[0].get(asset.Tag.SECRET) as Uint8Array | undefined;
+              if (secret) {
+                output.set(alias.substring(ALIAS_PREFIX.length), this.decodeSecret(secret));
+              }
+            }
+          } catch (_e) {
+            // Skip individual unreadable asset.
+          }
         }
-      }
-      result.success(output);
-    }).catch((err: BusinessError) => {
+        result.success(output);
+      }).catch((err: BusinessError) => {
+        if (err.code === asset.ErrorCode.NOT_FOUND) {
+          result.success(new Map<string, string>());
+        } else {
+          result.error('ASSET_READ_ALL_ERROR', `${err.code}: ${err.message}`, null);
+        }
+      });
+    } catch (syncErr) {
+      const err = syncErr as BusinessError;
       if (err.code === asset.ErrorCode.NOT_FOUND) {
         result.success(new Map<string, string>());
       } else {
         result.error('ASSET_READ_ALL_ERROR', `${err.code}: ${err.message}`, null);
       }
-    });
+    }
   }
 
   private handleDeleteAll(result: MethodResult): void {
     const query: asset.AssetMap = new Map();
     query.set(asset.Tag.DATA_LABEL_NORMAL_1, this.encodeText(NAMESPACE_LABEL));
-    asset.remove(query).then(() => {
-      result.success(null);
-    }).catch((err: BusinessError) => {
+    try {
+      asset.remove(query).then(() => {
+        result.success(null);
+      }).catch((err: BusinessError) => {
+        if (err.code === asset.ErrorCode.NOT_FOUND) {
+          result.success(null);
+        } else {
+          result.error('ASSET_DELETE_ALL_ERROR', `${err.code}: ${err.message}`, null);
+        }
+      });
+    } catch (syncErr) {
+      const err = syncErr as BusinessError;
       if (err.code === asset.ErrorCode.NOT_FOUND) {
         result.success(null);
       } else {
         result.error('ASSET_DELETE_ALL_ERROR', `${err.code}: ${err.message}`, null);
       }
-    });
+    }
   }
 }

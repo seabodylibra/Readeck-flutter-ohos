@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:readeck/models/annotation.dart';
+import 'package:readeck/models/auth_session.dart';
 import 'package:readeck/models/bookmark.dart';
 import 'package:readeck/models/collection.dart';
 import 'package:readeck/models/reading_preferences.dart';
 import 'package:readeck/ohos/ohos_bridge.dart';
+import 'package:readeck/ohos/ohos_secure_storage.dart';
 import 'package:readeck/services/html_sanitizer.dart';
 
 void main() {
@@ -127,6 +130,50 @@ void main() {
       });
       expect(collection.name, '鸿蒙开发');
       expect(collection.bookmarkCount, 5);
+    });
+  });
+
+  group('OhosSecureStorageBridge MethodChannel contract', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+
+    test('read/write/delete bypass flutter_secure_storage platform check', () async {
+      final store = <String, String>{};
+      const channel = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        final args = (call.arguments as Map).cast<String, dynamic>();
+        final key = args['key'] as String;
+        switch (call.method) {
+          case 'write':
+            store[key] = args['value'] as String;
+            return null;
+          case 'read':
+            return store[key];
+          case 'delete':
+            store.remove(key);
+            return null;
+          default:
+            return null;
+        }
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+
+      const bridge = OhosSecureStorageBridge();
+      const session = AuthSession(
+        baseUrl: 'https://readeck.example.com',
+        accessToken: 'tok-123',
+        scope: 'bookmarks:read',
+      );
+      expect(await bridge.read(key: 'base_url'), isNull);
+      await bridge.write(key: 'base_url', value: session.baseUrl);
+      await bridge.write(key: 'access_token', value: session.accessToken);
+      expect(await bridge.read(key: 'base_url'), session.baseUrl);
+      expect(await bridge.read(key: 'access_token'), session.accessToken);
+      await bridge.delete(key: 'access_token');
+      expect(await bridge.read(key: 'access_token'), isNull);
     });
   });
 }

@@ -75,11 +75,11 @@ class _ReadeckAppState extends State<ReadeckApp> {
       final session = await widget.authService.restoreSession();
       if (!mounted) return;
       setState(() => _session = session);
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() {
         _session = null;
-        _bootstrapError = 'restore_failed';
+        _bootstrapError = error.toString();
       });
     } finally {
       if (mounted) {
@@ -116,8 +116,12 @@ class _ReadeckAppState extends State<ReadeckApp> {
           themeMode: prefs.themeMode,
           locale: prefs.resolvedLocale,
           supportedLocales: const [
+            Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans', countryCode: 'CN'),
+            Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans'),
             Locale('zh', 'CN'),
+            Locale('zh'),
             Locale('en', 'US'),
+            Locale('en'),
           ],
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
@@ -154,11 +158,35 @@ class _ReadeckAppState extends State<ReadeckApp> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(s.restoreLoginFailed),
+                Text(s.restoreLoginFailed, textAlign: TextAlign.center),
+                const SizedBox(height: 8),
+                Text(
+                  _bootstrapError!,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
                 const SizedBox(height: 16),
-                FilledButton.tonal(
-                  onPressed: _restoreSession,
-                  child: Text(s.retry),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton.tonal(
+                      onPressed: _restoreSession,
+                      child: Text(s.retry),
+                    ),
+                    FilledButton(
+                      onPressed: () {
+                        setState(() {
+                          _bootstrapError = null;
+                          _session = null;
+                        });
+                      },
+                      child: Text(s.t('前往登录', 'Sign in')),
+                    ),
+                  ],
                 ),
               ],
             ),

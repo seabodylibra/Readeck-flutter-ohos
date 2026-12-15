@@ -3,6 +3,8 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../models/auth_session.dart';
+import '../ohos/ohos_bridge.dart';
+import '../ohos/ohos_secure_storage.dart';
 
 class AuthStorage {
   static const _baseUrlKey = 'base_url';
@@ -21,20 +23,50 @@ class AuthStorage {
   static const _ttsLanguageKey = 'tts_language';
   static const _ttsSpeedKey = 'tts_speed';
 
-  final FlutterSecureStorage _secureStorage;
+  final FlutterSecureStorage? _injectedStorage;
+  final OhosSecureStorageBridge _ohosStorage;
 
-  const AuthStorage({FlutterSecureStorage? secureStorage})
-      : _secureStorage = secureStorage ?? const FlutterSecureStorage();
+  const AuthStorage({
+    FlutterSecureStorage? secureStorage,
+    OhosSecureStorageBridge ohosStorage = const OhosSecureStorageBridge(),
+  }) : _injectedStorage = secureStorage,
+       _ohosStorage = ohosStorage;
+
+  bool get _useOhosDirect => _injectedStorage == null && OhosPlatform.isOhos;
+
+  FlutterSecureStorage get _secureStorage =>
+      _injectedStorage ?? const FlutterSecureStorage();
+
+  Future<String?> _read(String key) {
+    if (_useOhosDirect) {
+      return _ohosStorage.read(key: key);
+    }
+    return _secureStorage.read(key: key);
+  }
+
+  Future<void> _write(String key, String value) {
+    if (_useOhosDirect) {
+      return _ohosStorage.write(key: key, value: value);
+    }
+    return _secureStorage.write(key: key, value: value);
+  }
+
+  Future<void> _delete(String key) {
+    if (_useOhosDirect) {
+      return _ohosStorage.delete(key: key);
+    }
+    return _secureStorage.delete(key: key);
+  }
 
   Future<AuthSession?> readSession() async {
-    final baseUrl = await _secureStorage.read(key: _baseUrlKey);
-    final accessToken = await _secureStorage.read(key: _accessTokenKey);
+    final baseUrl = await _read(_baseUrlKey);
+    final accessToken = await _read(_accessTokenKey);
 
     if (baseUrl == null || accessToken == null) {
       return null;
     }
 
-    final scope = await _secureStorage.read(key: _scopeKey) ?? '';
+    final scope = await _read(_scopeKey) ?? '';
     return AuthSession(
       baseUrl: baseUrl,
       accessToken: accessToken,
@@ -43,31 +75,26 @@ class AuthStorage {
   }
 
   Future<void> writeSession(AuthSession session) async {
-    await _secureStorage.write(key: _baseUrlKey, value: session.baseUrl);
-    await _secureStorage.write(
-      key: _accessTokenKey,
-      value: session.accessToken,
-    );
-    await _secureStorage.write(key: _scopeKey, value: session.scope);
+    await _write(_baseUrlKey, session.baseUrl);
+    await _write(_accessTokenKey, session.accessToken);
+    await _write(_scopeKey, session.scope);
   }
 
   Future<void> clearSession() async {
-    await _secureStorage.delete(key: _baseUrlKey);
-    await _secureStorage.delete(key: _accessTokenKey);
-    await _secureStorage.delete(key: _scopeKey);
-    await _secureStorage.delete(key: 'token');
+    await _delete(_baseUrlKey);
+    await _delete(_accessTokenKey);
+    await _delete(_scopeKey);
+    await _delete('token');
   }
 
   Future<PendingOAuthFlow?> readPendingFlow() async {
-    final baseUrl = await _secureStorage.read(key: _pendingBaseUrlKey);
-    final clientId = await _secureStorage.read(key: _pendingClientIdKey);
-    final redirectUri = await _secureStorage.read(key: _pendingRedirectUriKey);
-    final codeVerifier = await _secureStorage.read(
-      key: _pendingCodeVerifierKey,
-    );
-    final state = await _secureStorage.read(key: _pendingStateKey);
-    final scope = await _secureStorage.read(key: _pendingScopeKey);
-    final createdAtRaw = await _secureStorage.read(key: _pendingCreatedAtKey);
+    final baseUrl = await _read(_pendingBaseUrlKey);
+    final clientId = await _read(_pendingClientIdKey);
+    final redirectUri = await _read(_pendingRedirectUriKey);
+    final codeVerifier = await _read(_pendingCodeVerifierKey);
+    final state = await _read(_pendingStateKey);
+    final scope = await _read(_pendingScopeKey);
+    final createdAtRaw = await _read(_pendingCreatedAtKey);
 
     if (baseUrl == null ||
         clientId == null ||
@@ -97,70 +124,64 @@ class AuthStorage {
   }
 
   Future<void> writePendingFlow(PendingOAuthFlow flow) async {
-    await _secureStorage.write(key: _pendingBaseUrlKey, value: flow.baseUrl);
-    await _secureStorage.write(key: _pendingClientIdKey, value: flow.clientId);
-    await _secureStorage.write(
-      key: _pendingRedirectUriKey,
-      value: flow.redirectUri,
-    );
-    await _secureStorage.write(
-      key: _pendingCodeVerifierKey,
-      value: flow.codeVerifier,
-    );
-    await _secureStorage.write(key: _pendingStateKey, value: flow.state);
-    await _secureStorage.write(key: _pendingScopeKey, value: flow.scope);
-    await _secureStorage.write(
-      key: _pendingCreatedAtKey,
-      value: flow.createdAt.millisecondsSinceEpoch.toString(),
+    await _write(_pendingBaseUrlKey, flow.baseUrl);
+    await _write(_pendingClientIdKey, flow.clientId);
+    await _write(_pendingRedirectUriKey, flow.redirectUri);
+    await _write(_pendingCodeVerifierKey, flow.codeVerifier);
+    await _write(_pendingStateKey, flow.state);
+    await _write(_pendingScopeKey, flow.scope);
+    await _write(
+      _pendingCreatedAtKey,
+      flow.createdAt.millisecondsSinceEpoch.toString(),
     );
   }
 
   Future<void> clearPendingFlow() async {
-    await _secureStorage.delete(key: _pendingBaseUrlKey);
-    await _secureStorage.delete(key: _pendingClientIdKey);
-    await _secureStorage.delete(key: _pendingRedirectUriKey);
-    await _secureStorage.delete(key: _pendingCodeVerifierKey);
-    await _secureStorage.delete(key: _pendingStateKey);
-    await _secureStorage.delete(key: _pendingScopeKey);
-    await _secureStorage.delete(key: _pendingCreatedAtKey);
+    await _delete(_pendingBaseUrlKey);
+    await _delete(_pendingClientIdKey);
+    await _delete(_pendingRedirectUriKey);
+    await _delete(_pendingCodeVerifierKey);
+    await _delete(_pendingStateKey);
+    await _delete(_pendingScopeKey);
+    await _delete(_pendingCreatedAtKey);
   }
 
   Future<String?> readAzureOpenAiEndpoint() async {
-    return _secureStorage.read(key: _azureOpenAiEndpointKey);
+    return _read(_azureOpenAiEndpointKey);
   }
 
   Future<String?> readAzureOpenAiKey() async {
-    return _secureStorage.read(key: _azureOpenAiKeyKey);
+    return _read(_azureOpenAiKeyKey);
   }
 
   Future<void> writeAzureOpenAiSettings({
     required String endpoint,
     required String apiKey,
   }) async {
-    await _secureStorage.write(key: _azureOpenAiEndpointKey, value: endpoint);
-    await _secureStorage.write(key: _azureOpenAiKeyKey, value: apiKey);
+    await _write(_azureOpenAiEndpointKey, endpoint);
+    await _write(_azureOpenAiKeyKey, apiKey);
   }
 
   Future<void> clearAzureOpenAiSettings() async {
-    await _secureStorage.delete(key: _azureOpenAiEndpointKey);
-    await _secureStorage.delete(key: _azureOpenAiKeyKey);
+    await _delete(_azureOpenAiEndpointKey);
+    await _delete(_azureOpenAiKeyKey);
   }
 
   Future<String?> readTtsLanguage() async {
-    return _secureStorage.read(key: _ttsLanguageKey);
+    return _read(_ttsLanguageKey);
   }
 
   Future<void> writeTtsLanguage(String languageCode) async {
-    await _secureStorage.write(key: _ttsLanguageKey, value: languageCode);
+    await _write(_ttsLanguageKey, languageCode);
   }
 
   Future<double?> readTtsSpeed() async {
-    final raw = await _secureStorage.read(key: _ttsSpeedKey);
+    final raw = await _read(_ttsSpeedKey);
     if (raw == null) return null;
     return double.tryParse(raw);
   }
 
   Future<void> writeTtsSpeed(double speed) async {
-    await _secureStorage.write(key: _ttsSpeedKey, value: speed.toString());
+    await _write(_ttsSpeedKey, speed.toString());
   }
 }
