@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Readeck 鸿蒙阅读客户端"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Readeck 稍后阅读与书签管理器"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Readeck"
+    }
+  ]
+}

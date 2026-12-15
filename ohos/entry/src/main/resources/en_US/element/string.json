@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Readeck Flutter HarmonyOS Client"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Readeck reading list and bookmark manager"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Readeck"
+    }
+  ]
+}

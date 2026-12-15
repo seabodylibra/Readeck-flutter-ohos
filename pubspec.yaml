@@ -11,8 +11,12 @@ dependencies:
   crypto: ^3.0.6
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   flutter_secure_storage: ^11.2.0
-  flutter_widget_from_html: ^0.17.2
+  flutter_widget_from_html_core: ^0.17.2
+  fwfh_svg: ^0.16.1
+  fwfh_url_launcher: ^0.16.1
   flutter_tts: ^4.2.2
   html: ^0.15.6
   http: ^1.3.0
