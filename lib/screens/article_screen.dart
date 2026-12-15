@@ -157,9 +157,10 @@ class _ArticleScreenState extends State<ArticleScreen>
     if (!_scrollController.hasClients) return;
     final maxScroll = _scrollController.position.maxScrollExtent;
     if (maxScroll <= 0) return;
-    final pct = ((_scrollController.offset / maxScroll) * 100)
-        .round()
-        .clamp(0, 100);
+    final pct = ((_scrollController.offset / maxScroll) * 100).round().clamp(
+      0,
+      100,
+    );
     if (pct != _progressNotifier.value) {
       // Update ValueNotifier directly instead of calling setState so scrolling
       // stays at 120Hz without rebuilding the full HtmlWidget tree.
@@ -247,7 +248,9 @@ class _ArticleScreenState extends State<ArticleScreen>
       return _preferredTtsLanguage;
     }
     final combined = '${_bookmark.title}\n$text';
-    final sample = combined.length > 600 ? combined.substring(0, 600) : combined;
+    final sample = combined.length > 600
+        ? combined.substring(0, 600)
+        : combined;
     var cjkCount = 0;
     var letterCount = 0;
     for (final rune in sample.runes) {
@@ -331,9 +334,9 @@ class _ArticleScreenState extends State<ArticleScreen>
       _activeLanguage = null;
       _ttsText = '';
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(AppStrings.of(context).ttsFailed)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(AppStrings.of(context).ttsFailed)));
   }
 
   Future<void> _playOrPauseTts(String requestedLanguageCode) async {
@@ -347,9 +350,9 @@ class _ArticleScreenState extends State<ArticleScreen>
       );
       if (text.trim().isEmpty) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(s.ttsNoText)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(s.ttsNoText)));
         return;
       }
 
@@ -375,10 +378,9 @@ class _ArticleScreenState extends State<ArticleScreen>
         languageCode,
         text,
       );
-      final chunks = const TtsChunker(maxChunkLength: 360).chunk(
-        text,
-        startOffset: offset,
-      );
+      final chunks = const TtsChunker(
+        maxChunkLength: 360,
+      ).chunk(text, startOffset: offset);
       if (chunks.isEmpty) {
         await _articleRepository.clearTtsState(_bookmark.id, languageCode);
         return;
@@ -432,16 +434,16 @@ class _ArticleScreenState extends State<ArticleScreen>
     final aiAllowed =
         widget.preferencesController?.value.aiSummaryEnabled ?? false;
     if (!aiAllowed) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.aiDisabledHint)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(s.aiDisabledHint)));
       return;
     }
 
     if (_html == null || _html!.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.noArticleContent)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(s.noArticleContent)));
       return;
     }
 
@@ -461,9 +463,9 @@ class _ArticleScreenState extends State<ArticleScreen>
       final apiKey = (await _authStorage.readAzureOpenAiKey() ?? '').trim();
       if (endpoint.isEmpty || apiKey.isEmpty) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(s.aiDisabledHint)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(s.aiDisabledHint)));
         return;
       }
 
@@ -477,9 +479,9 @@ class _ArticleScreenState extends State<ArticleScreen>
       await _showSummaryDialog(summary);
     } on ArticleSummaryException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(e.message)));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -580,7 +582,9 @@ class _ArticleScreenState extends State<ArticleScreen>
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(AppStrings.of(context).t('更新收藏状态失败。', 'Failed to update favorite.')),
+          content: Text(
+            AppStrings.of(context).t('更新收藏状态失败。', 'Failed to update favorite.'),
+          ),
         ),
       );
     }
@@ -602,7 +606,9 @@ class _ArticleScreenState extends State<ArticleScreen>
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(AppStrings.of(context).t('更新归档状态失败。', 'Failed to update archive.')),
+          content: Text(
+            AppStrings.of(context).t('更新归档状态失败。', 'Failed to update archive.'),
+          ),
         ),
       );
     }
@@ -610,8 +616,8 @@ class _ArticleScreenState extends State<ArticleScreen>
 
   Future<void> _showEditMetadataDialog() async {
     final s = AppStrings.of(context);
-    final titleCtrl = TextEditingController(text: _bookmark.title);
-    final labelsCtrl = TextEditingController(text: _bookmark.labels.join(', '));
+    var titleInput = _bookmark.title;
+    var labelsInput = _bookmark.labels.join(', ');
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -619,16 +625,18 @@ class _ArticleScreenState extends State<ArticleScreen>
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(
-              controller: titleCtrl,
+            TextFormField(
+              initialValue: titleInput,
+              onChanged: (value) => titleInput = value,
               decoration: InputDecoration(
                 labelText: s.t('标题', 'Title'),
                 border: const OutlineInputBorder(),
               ),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: labelsCtrl,
+            TextFormField(
+              initialValue: labelsInput,
+              onChanged: (value) => labelsInput = value,
               decoration: InputDecoration(
                 labelText: s.bookmarkLabelsOptional,
                 border: const OutlineInputBorder(),
@@ -649,18 +657,14 @@ class _ArticleScreenState extends State<ArticleScreen>
       ),
     );
     if (saved != true || !mounted) {
-      titleCtrl.dispose();
-      labelsCtrl.dispose();
       return;
     }
-    final newTitle = titleCtrl.text.trim();
-    final newLabels = labelsCtrl.text
+    final newTitle = titleInput.trim();
+    final newLabels = labelsInput
         .split(RegExp(r'[,，]'))
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .toList();
-    titleCtrl.dispose();
-    labelsCtrl.dispose();
 
     try {
       await widget.api.updateBookmark(
@@ -683,17 +687,15 @@ class _ArticleScreenState extends State<ArticleScreen>
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(s.t('保存元数据失败。', 'Failed to save metadata.')),
-        ),
+        SnackBar(content: Text(s.t('保存元数据失败。', 'Failed to save metadata.'))),
       );
     }
   }
 
   Future<void> _showCreateAnnotationDialog({String initialText = ''}) async {
     final s = AppStrings.of(context);
-    final quoteCtrl = TextEditingController(text: initialText);
-    final noteCtrl = TextEditingController();
+    var quoteInput = initialText;
+    var noteInput = '';
     String selectedColor = 'yellow';
 
     final confirmed = await showDialog<bool>(
@@ -706,8 +708,9 @@ class _ArticleScreenState extends State<ArticleScreen>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(
-                  controller: quoteCtrl,
+                TextFormField(
+                  initialValue: quoteInput,
+                  onChanged: (value) => quoteInput = value,
                   maxLines: 3,
                   decoration: InputDecoration(
                     labelText: s.highlightQuote,
@@ -715,8 +718,9 @@ class _ArticleScreenState extends State<ArticleScreen>
                   ),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: noteCtrl,
+                TextFormField(
+                  initialValue: noteInput,
+                  onChanged: (value) => noteInput = value,
                   maxLines: 3,
                   decoration: InputDecoration(
                     labelText: s.highlightNoteOptional,
@@ -759,10 +763,8 @@ class _ArticleScreenState extends State<ArticleScreen>
       ),
     );
 
-    final quote = quoteCtrl.text.trim();
-    final note = noteCtrl.text.trim();
-    quoteCtrl.dispose();
-    noteCtrl.dispose();
+    final quote = quoteInput.trim();
+    final note = noteInput.trim();
 
     if (confirmed != true || quote.isEmpty || !mounted) return;
     try {
@@ -774,15 +776,13 @@ class _ArticleScreenState extends State<ArticleScreen>
       );
       await _loadAnnotations();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.highlightCreated)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(s.highlightCreated)));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(s.t('保存高亮失败。', 'Failed to save highlight.')),
-        ),
+        SnackBar(content: Text(s.t('保存高亮失败。', 'Failed to save highlight.'))),
       );
     }
   }
@@ -1000,18 +1000,18 @@ class _ArticleScreenState extends State<ArticleScreen>
       title: _bookmark.title,
     );
     if (!openedNative && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.linkCopied)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(s.linkCopied)));
     }
   }
 
   Future<void> _copyLink() async {
     await Clipboard.setData(ClipboardData(text: _bookmark.url));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(AppStrings.of(context).linkCopied)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(AppStrings.of(context).linkCopied)));
   }
 
   (Color?, Color?) _resolveReaderColors(
@@ -1172,10 +1172,8 @@ class _ArticleScreenState extends State<ArticleScreen>
           preferredSize: const Size.fromHeight(3),
           child: ValueListenableBuilder<int>(
             valueListenable: _progressNotifier,
-            builder: (context, progress, _) => LinearProgressIndicator(
-              value: progress / 100.0,
-              minHeight: 3,
-            ),
+            builder: (context, progress, _) =>
+                LinearProgressIndicator(value: progress / 100.0, minHeight: 3),
           ),
         ),
       ),
@@ -1203,8 +1201,9 @@ class _ArticleScreenState extends State<ArticleScreen>
                       ),
                       IconButton(
                         icon: const Icon(Icons.pause),
-                        onPressed: () =>
-                            _playOrPauseTts(_activeLanguage ?? _preferredTtsLanguage),
+                        onPressed: () => _playOrPauseTts(
+                          _activeLanguage ?? _preferredTtsLanguage,
+                        ),
                       ),
                       IconButton(
                         icon: const Icon(Icons.stop),
@@ -1252,7 +1251,9 @@ class _ArticleScreenState extends State<ArticleScreen>
       );
     }
 
-    final bottomInset = _ttsPlaying ? 16.0 : MediaQuery.paddingOf(context).bottom;
+    final bottomInset = _ttsPlaying
+        ? 16.0
+        : MediaQuery.paddingOf(context).bottom;
 
     return Column(
       children: [
@@ -1276,96 +1277,92 @@ class _ArticleScreenState extends State<ArticleScreen>
                   : 20.0;
               return Scrollbar(
                 controller: _scrollController,
-                child: SelectionArea(
-                  child: RepaintBoundary(
-                    child: CustomScrollView(
-                      controller: _scrollController,
-                      slivers: [
-                        SliverPadding(
-                          padding: EdgeInsets.fromLTRB(
-                            horizontalPad,
-                            16,
-                            horizontalPad,
-                            0,
-                          ),
-                          sliver: SliverToBoxAdapter(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _bookmark.title,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineSmall
+                child: RepaintBoundary(
+                  child: CustomScrollView(
+                    controller: _scrollController,
+                    slivers: [
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          horizontalPad,
+                          16,
+                          horizontalPad,
+                          0,
+                        ),
+                        sliver: SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _bookmark.title,
+                                style: Theme.of(context).textTheme.headlineSmall
+                                    ?.copyWith(
+                                      fontWeight: FontWeight.bold,
+                                      color: fgColor,
+                                    ),
+                              ),
+                              const SizedBox(height: 8),
+                              ValueListenableBuilder<int>(
+                                valueListenable: _progressNotifier,
+                                builder: (context, progress, _) => Text(
+                                  [
+                                    if (_bookmark.siteName.isNotEmpty)
+                                      _bookmark.siteName,
+                                    if (_bookmark.readingTime > 0)
+                                      s.minRead(_bookmark.readingTime),
+                                    s.readProgressLabel(progress),
+                                  ].join(' · '),
+                                  style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(
-                                        fontWeight: FontWeight.bold,
-                                        color: fgColor,
+                                        color: fgColor?.withValues(alpha: 0.7),
                                       ),
                                 ),
+                              ),
+                              if (_bookmark.labels.isNotEmpty) ...[
                                 const SizedBox(height: 8),
-                                ValueListenableBuilder<int>(
-                                  valueListenable: _progressNotifier,
-                                  builder: (context, progress, _) => Text(
-                                    [
-                                      if (_bookmark.siteName.isNotEmpty)
-                                        _bookmark.siteName,
-                                      if (_bookmark.readingTime > 0)
-                                        s.minRead(_bookmark.readingTime),
-                                      s.readProgressLabel(progress),
-                                    ].join(' · '),
-                                    style: Theme.of(context).textTheme.bodySmall
-                                        ?.copyWith(
-                                          color: fgColor?.withValues(alpha: 0.7),
-                                        ),
-                                  ),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: _bookmark.labels
+                                      .map((label) => Chip(label: Text(label)))
+                                      .toList(),
                                 ),
-                                if (_bookmark.labels.isNotEmpty) ...[
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 4,
-                                    children: _bookmark.labels
-                                        .map((label) => Chip(label: Text(label)))
-                                        .toList(),
-                                  ),
-                                ],
-                                const Divider(height: 28),
                               ],
-                            ),
+                              const Divider(height: 28),
+                            ],
                           ),
                         ),
-                        SliverPadding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: horizontalPad,
-                          ),
-                          sliver: HtmlWidget(
-                            _sanitizedHtml ?? '',
-                            renderMode: RenderMode.sliverList,
-                            baseUrl: Uri.parse(widget.session.baseUrl),
-                            textStyle: TextStyle(
-                              fontSize: prefs.readerFontSize,
-                              height: prefs.readerLineHeight,
-                              color: fgColor,
-                            ),
-                            factoryBuilder: () => _htmlFactory,
-                            onTapUrl: (url) async {
-                              if (!HtmlSanitizer.isSafeUrl(url)) return true;
-                              final uri = Uri.tryParse(url);
-                              if (uri != null && await canLaunchUrl(uri)) {
-                                await launchUrl(
-                                  uri,
-                                  mode: LaunchMode.externalApplication,
-                                );
-                              }
-                              return true;
-                            },
-                          ),
+                      ),
+                      SliverPadding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: horizontalPad,
                         ),
-                        SliverToBoxAdapter(
-                          child: SizedBox(height: 56 + bottomInset),
+                        sliver: HtmlWidget(
+                          _sanitizedHtml ?? '',
+                          renderMode: RenderMode.sliverList,
+                          baseUrl: Uri.parse(widget.session.baseUrl),
+                          textStyle: TextStyle(
+                            fontSize: prefs.readerFontSize,
+                            height: prefs.readerLineHeight,
+                            color: fgColor,
+                          ),
+                          factoryBuilder: () => _htmlFactory,
+                          onTapUrl: (url) async {
+                            if (!HtmlSanitizer.isSafeUrl(url)) return true;
+                            final uri = Uri.tryParse(url);
+                            if (uri != null && await canLaunchUrl(uri)) {
+                              await launchUrl(
+                                uri,
+                                mode: LaunchMode.externalApplication,
+                              );
+                            }
+                            return true;
+                          },
                         ),
-                      ],
-                    ),
+                      ),
+                      SliverToBoxAdapter(
+                        child: SizedBox(height: 56 + bottomInset),
+                      ),
+                    ],
                   ),
                 ),
               );
@@ -1412,10 +1409,7 @@ class _ReadeckHtmlWidgetFactory extends WidgetFactory
   final AuthSession session;
   final ValueChanged<Uint8List> onTapImage;
 
-  _ReadeckHtmlWidgetFactory({
-    required this.session,
-    required this.onTapImage,
-  });
+  _ReadeckHtmlWidgetFactory({required this.session, required this.onTapImage});
 
   @override
   Widget? buildImageWidget(BuildTree meta, ImageSource src) {

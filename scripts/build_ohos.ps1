@@ -2,7 +2,7 @@
 param(
     [ValidateSet('debug', 'profile', 'release')]
     [string]$Mode = 'release',
-    [string]$FlutterSdk = $(if ($env:FLUTTER_OHOS_SDK) { $env:FLUTTER_OHOS_SDK } else { 'D:\Projects\HarmonyOS-Dev\flclashohos\.dart_tool\toolchains\flutter-ohos' }),
+    [string]$FlutterSdk = '',
     [string]$DevEcoStudio = $(if ($env:DEVECO_STUDIO_HOME) { $env:DEVECO_STUDIO_HOME } else { 'D:\DevEco-Studio' }),
     [switch]$SkipPubGet
 )
@@ -12,9 +12,28 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $repoRoot
 
 try {
+    if ([string]::IsNullOrWhiteSpace($FlutterSdk)) {
+        $local350 = Join-Path $repoRoot '.dart_tool\toolchains\flutter-ohos-3.50'
+        if ($env:FLUTTER_OHOS_SDK) {
+            $FlutterSdk = $env:FLUTTER_OHOS_SDK
+        } elseif (Test-Path -LiteralPath (Join-Path $local350 'bin\flutter.bat')) {
+            $FlutterSdk = $local350
+        } else {
+            $FlutterSdk = 'D:\Projects\HarmonyOS-Dev\flclashohos\.dart_tool\toolchains\flutter-ohos'
+        }
+    }
+
     $flutterBat = Join-Path $FlutterSdk 'bin\flutter.bat'
     if (-not (Test-Path -LiteralPath $flutterBat)) {
         throw "Flutter for OpenHarmony SDK not found at: $flutterBat"
+    }
+
+    $engineVersionFile = Join-Path $FlutterSdk 'bin\internal\engine.version'
+    if ([string]::IsNullOrWhiteSpace($env:FLUTTER_PREBUILT_ENGINE_VERSION) -and (Test-Path -LiteralPath $engineVersionFile)) {
+        $pinnedEngine = (Get-Content -LiteralPath $engineVersionFile -Raw).Trim()
+        if (-not [string]::IsNullOrWhiteSpace($pinnedEngine)) {
+            $env:FLUTTER_PREBUILT_ENGINE_VERSION = $pinnedEngine
+        }
     }
 
     $env:HOS_SDK_HOME = Join-Path $DevEcoStudio 'sdk'
@@ -45,8 +64,12 @@ try {
 
     Write-Host "[4/4] Building HarmonyOS HAP ($Mode)..."
     $buildArgs = @('build', 'hap', "--$Mode", '--no-pub')
-    if ($Mode -eq 'release') {
-        $buildArgs += '--no-tree-shake-icons'
+    $buildProfile = Join-Path $repoRoot 'ohos\build-profile.json5'
+    if (Test-Path -LiteralPath $buildProfile) {
+        $profileText = Get-Content -LiteralPath $buildProfile -Raw
+        if ($profileText -match '"signingConfigs"\s*:\s*\[\s*\]') {
+            $buildArgs += '--no-codesign'
+        }
     }
     & $flutterBat @buildArgs
     $buildExit = $LASTEXITCODE

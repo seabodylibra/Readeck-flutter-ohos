@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../l10n/app_strings.dart';
 import '../models/auth_session.dart';
@@ -246,7 +247,9 @@ class _BookmarksScreenState extends State<BookmarksScreen>
   }
 
   Future<void> _loadMore() async {
-    if (_loadingMore || _showingCachedData || _bookmarks.length >= _totalCount) {
+    if (_loadingMore ||
+        _showingCachedData ||
+        _bookmarks.length >= _totalCount) {
       return;
     }
 
@@ -333,58 +336,64 @@ class _BookmarksScreenState extends State<BookmarksScreen>
     String? initialTitle,
   }) async {
     final s = AppStrings.of(context);
-    final urlCtrl = TextEditingController(text: initialUrl ?? '');
-    final titleCtrl = TextEditingController(text: initialTitle ?? '');
-    final labelsCtrl = TextEditingController();
+    var urlInput = initialUrl ?? '';
+    var titleInput = initialTitle ?? '';
+    var labelsInput = '';
     final formKey = GlobalKey<FormState>();
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.addBookmark),
-        content: Form(
-          key: formKey,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextFormField(
-                  controller: urlCtrl,
-                  keyboardType: TextInputType.url,
-                  autofocus: initialUrl == null,
-                  decoration: InputDecoration(
-                    labelText: s.bookmarkUrl,
-                    hintText: 'https://...',
-                    border: const OutlineInputBorder(),
+        content: SizedBox(
+          width: 420,
+          child: Form(
+            key: formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    initialValue: urlInput,
+                    onChanged: (value) => urlInput = value,
+                    keyboardType: TextInputType.url,
+                    autofocus: initialUrl == null,
+                    decoration: InputDecoration(
+                      labelText: s.bookmarkUrl,
+                      hintText: 'https://...',
+                      border: const OutlineInputBorder(),
+                    ),
+                    validator: (v) {
+                      final uri = Uri.tryParse((v ?? '').trim());
+                      if (uri == null ||
+                          !uri.hasScheme ||
+                          uri.host.isEmpty ||
+                          (uri.scheme != 'http' && uri.scheme != 'https')) {
+                        return s.enterValidUrl;
+                      }
+                      return null;
+                    },
                   ),
-                  validator: (v) {
-                    final uri = Uri.tryParse((v ?? '').trim());
-                    if (uri == null ||
-                        !uri.hasScheme ||
-                        !uri.hasAuthority ||
-                        (uri.scheme != 'http' && uri.scheme != 'https')) {
-                      return s.enterValidUrl;
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: titleCtrl,
-                  decoration: InputDecoration(
-                    labelText: s.bookmarkTitleOptional,
-                    border: const OutlineInputBorder(),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    initialValue: titleInput,
+                    onChanged: (value) => titleInput = value,
+                    decoration: InputDecoration(
+                      labelText: s.bookmarkTitleOptional,
+                      border: const OutlineInputBorder(),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: labelsCtrl,
-                  decoration: InputDecoration(
-                    labelText: s.bookmarkLabelsOptional,
-                    border: const OutlineInputBorder(),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    initialValue: labelsInput,
+                    onChanged: (value) => labelsInput = value,
+                    decoration: InputDecoration(
+                      labelText: s.bookmarkLabelsOptional,
+                      border: const OutlineInputBorder(),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -405,16 +414,13 @@ class _BookmarksScreenState extends State<BookmarksScreen>
       ),
     );
 
-    final url = urlCtrl.text.trim();
-    final title = titleCtrl.text.trim();
-    final labels = labelsCtrl.text
+    final url = urlInput.trim();
+    final title = titleInput.trim();
+    final labels = labelsInput
         .split(RegExp(r'[,，]'))
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .toList();
-    urlCtrl.dispose();
-    titleCtrl.dispose();
-    labelsCtrl.dispose();
 
     if (confirmed != true || !mounted) return;
     try {
@@ -423,14 +429,22 @@ class _BookmarksScreenState extends State<BookmarksScreen>
         title: title.isEmpty ? null : title,
         labels: labels.isEmpty ? null : labels,
       );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.bookmarkSaved)),
-      );
-      await _loadBookmarks();
-      await _loadSidebarMetadata();
     } catch (err) {
       if (await _handleAuthError(err)) return;
+      if (!mounted) return;
+      if (err is! http.ClientException && err is! TimeoutException) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.t(
+                '无法确认保存结果，请刷新列表后检查。',
+                'Could not confirm save. Refresh the list to check.',
+              ),
+            ),
+          ),
+        );
+        return;
+      }
       await _cacheDb.queuePendingBookmark(
         url: url,
         title: title.isEmpty ? null : title,
@@ -439,10 +453,17 @@ class _BookmarksScreenState extends State<BookmarksScreen>
       final pending = await _cacheDb.listPendingBookmarks();
       if (!mounted) return;
       setState(() => _pendingAdds = pending);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.bookmarkQueuedOffline)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(s.bookmarkQueuedOffline)));
+      return;
     }
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(s.bookmarkSaved)));
+    await _loadBookmarks();
+    await _loadSidebarMetadata();
   }
 
   Future<void> _showCollectionsSheet() async {
@@ -538,32 +559,37 @@ class _BookmarksScreenState extends State<BookmarksScreen>
 
   Future<void> _showCreateCollectionDialog() async {
     final s = AppStrings.of(context);
-    final nameCtrl = TextEditingController();
-    final labelsCtrl = TextEditingController(text: _selectedLabel ?? '');
+    var nameInput = '';
+    var labelsInput = _selectedLabel ?? '';
     final created = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(s.newCollection),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: s.collectionName,
-                border: const OutlineInputBorder(),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                initialValue: nameInput,
+                onChanged: (value) => nameInput = value,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: s.collectionName,
+                  border: const OutlineInputBorder(),
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: labelsCtrl,
-              decoration: InputDecoration(
-                labelText: s.bookmarkLabelsOptional,
-                border: const OutlineInputBorder(),
+              const SizedBox(height: 12),
+              TextFormField(
+                initialValue: labelsInput,
+                onChanged: (value) => labelsInput = value,
+                decoration: InputDecoration(
+                  labelText: s.bookmarkLabelsOptional,
+                  border: const OutlineInputBorder(),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -577,14 +603,12 @@ class _BookmarksScreenState extends State<BookmarksScreen>
         ],
       ),
     );
-    final name = nameCtrl.text.trim();
-    final labels = labelsCtrl.text
+    final name = nameInput.trim();
+    final labels = labelsInput
         .split(RegExp(r'[,，]'))
         .map((e) => e.trim())
         .where((e) => e.isNotEmpty)
         .toList();
-    nameCtrl.dispose();
-    labelsCtrl.dispose();
 
     if (created != true || name.isEmpty || !mounted) return;
     try {
@@ -693,9 +717,8 @@ class _BookmarksScreenState extends State<BookmarksScreen>
   Future<void> _openSettings() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => SettingsScreen(
-          preferencesController: widget.preferencesController,
-        ),
+        builder: (_) =>
+            SettingsScreen(preferencesController: widget.preferencesController),
       ),
     );
   }
@@ -733,177 +756,196 @@ class _BookmarksScreenState extends State<BookmarksScreen>
   @override
   Widget build(BuildContext context) {
     final s = AppStrings.of(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 760;
-        return Scaffold(
-          appBar: AppBar(
-            title: _searchVisible
-                ? TextField(
-                    controller: _searchController,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      hintText: s.searchHint,
-                      border: InputBorder.none,
-                    ),
-                    onSubmitted: (_) => _loadBookmarks(),
-                  )
-                : Text(_currentTitle(s)),
-            actions: [
-              IconButton(
-                tooltip: s.t('搜索', 'Search'),
-                icon: Icon(_searchVisible ? Icons.close : Icons.search),
-                onPressed: () {
-                  setState(() {
-                    if (_searchVisible) {
-                      _searchController.clear();
-                      _searchVisible = false;
-                      _loadBookmarks();
-                    } else {
-                      _searchVisible = true;
-                    }
-                  });
-                },
-              ),
-              PopupMenuButton<String>(
-                tooltip: s.t('排序', 'Sort'),
-                icon: const Icon(Icons.sort),
-                initialValue: _sort,
-                onSelected: (value) {
-                  setState(() => _sort = value);
-                  _loadBookmarks();
-                },
-                itemBuilder: (_) => [
-                  PopupMenuItem(value: '-created', child: Text(s.sortNewest)),
-                  PopupMenuItem(value: 'created', child: Text(s.sortOldest)),
-                  PopupMenuItem(value: 'title', child: Text(s.sortTitle)),
-                  PopupMenuItem(
-                    value: '-reading_time',
-                    child: Text(s.sortDuration),
-                  ),
-                ],
-              ),
-              IconButton(
-                tooltip: s.collections,
-                icon: const Icon(Icons.folder_outlined),
-                onPressed: _showCollectionsSheet,
-              ),
-              IconButton(
-                tooltip: s.highlights,
-                icon: const Icon(Icons.border_color_outlined),
-                onPressed: _openHighlights,
-              ),
-              if (isWide)
+    final hasActiveOverlay =
+        _searchVisible || _selectedLabel != null || _selectedCollection != null;
+    return PopScope(
+      canPop: !hasActiveOverlay,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        setState(() {
+          if (_searchVisible) {
+            _searchController.clear();
+            _searchVisible = false;
+          } else if (_selectedLabel != null) {
+            _selectedLabel = null;
+          } else if (_selectedCollection != null) {
+            _selectedCollection = null;
+          }
+        });
+        _loadBookmarks();
+      },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 760;
+          return Scaffold(
+            appBar: AppBar(
+              title: _searchVisible
+                  ? TextField(
+                      controller: _searchController,
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        hintText: s.searchHint,
+                        border: InputBorder.none,
+                      ),
+                      onSubmitted: (_) => _loadBookmarks(),
+                    )
+                  : Text(_currentTitle(s)),
+              actions: [
                 IconButton(
-                  tooltip: s.settings,
-                  icon: const Icon(Icons.settings_outlined),
-                  onPressed: _openSettings,
+                  tooltip: s.t('搜索', 'Search'),
+                  icon: Icon(_searchVisible ? Icons.close : Icons.search),
+                  onPressed: () {
+                    setState(() {
+                      if (_searchVisible) {
+                        _searchController.clear();
+                        _searchVisible = false;
+                        _loadBookmarks();
+                      } else {
+                        _searchVisible = true;
+                      }
+                    });
+                  },
                 ),
-            ],
-          ),
-          drawer: isWide ? null : _buildDrawer(s),
-          floatingActionButton: isWide
-              ? null
-              : FloatingActionButton(
-                  tooltip: s.addBookmark,
-                  onPressed: () => _showAddBookmarkDialog(),
-                  child: const Icon(Icons.add_link),
+                PopupMenuButton<String>(
+                  tooltip: s.t('排序', 'Sort'),
+                  icon: const Icon(Icons.sort),
+                  initialValue: _sort,
+                  onSelected: (value) {
+                    setState(() => _sort = value);
+                    _loadBookmarks();
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(value: '-created', child: Text(s.sortNewest)),
+                    PopupMenuItem(value: 'created', child: Text(s.sortOldest)),
+                    PopupMenuItem(value: 'title', child: Text(s.sortTitle)),
+                    PopupMenuItem(
+                      value: '-reading_time',
+                      child: Text(s.sortDuration),
+                    ),
+                  ],
                 ),
-          body: SafeArea(
-            top: false,
-            bottom: false,
-            child: isWide
-                ? Row(
-                    children: [
-                      NavigationRail(
-                        selectedIndex: _filter.index,
-                        labelType: NavigationRailLabelType.all,
-                        onDestinationSelected: (idx) =>
-                            _selectFilter(_BookmarkFilter.values[idx]),
-                        leading: Padding(
-                          padding: const EdgeInsets.only(top: 8, bottom: 12),
-                          child: FloatingActionButton.small(
-                            heroTag: 'rail_add_bookmark',
-                            tooltip: s.addBookmark,
-                            onPressed: () => _showAddBookmarkDialog(),
-                            child: const Icon(Icons.add_link),
+                IconButton(
+                  tooltip: s.collections,
+                  icon: const Icon(Icons.folder_outlined),
+                  onPressed: _showCollectionsSheet,
+                ),
+                IconButton(
+                  tooltip: s.highlights,
+                  icon: const Icon(Icons.border_color_outlined),
+                  onPressed: _openHighlights,
+                ),
+                if (isWide)
+                  IconButton(
+                    tooltip: s.settings,
+                    icon: const Icon(Icons.settings_outlined),
+                    onPressed: _openSettings,
+                  ),
+              ],
+            ),
+            drawer: isWide ? null : _buildDrawer(s),
+            floatingActionButton: isWide
+                ? null
+                : FloatingActionButton(
+                    tooltip: s.addBookmark,
+                    onPressed: () => _showAddBookmarkDialog(),
+                    child: const Icon(Icons.add_link),
+                  ),
+            body: SafeArea(
+              top: false,
+              bottom: false,
+              child: isWide
+                  ? Row(
+                      children: [
+                        NavigationRail(
+                          selectedIndex: _filter.index,
+                          labelType: NavigationRailLabelType.all,
+                          onDestinationSelected: (idx) =>
+                              _selectFilter(_BookmarkFilter.values[idx]),
+                          leading: Padding(
+                            padding: const EdgeInsets.only(top: 8, bottom: 12),
+                            child: FloatingActionButton.small(
+                              heroTag: 'rail_add_bookmark',
+                              tooltip: s.addBookmark,
+                              onPressed: () => _showAddBookmarkDialog(),
+                              child: const Icon(Icons.add_link),
+                            ),
                           ),
-                        ),
-                        trailing: Expanded(
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                bottom:
-                                    16 + MediaQuery.paddingOf(context).bottom,
-                              ),
-                              child: IconButton(
-                                tooltip: s.signOut,
-                                icon: const Icon(Icons.logout),
-                                onPressed: _logout,
+                          trailing: Expanded(
+                            child: Align(
+                              alignment: Alignment.bottomCenter,
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  bottom:
+                                      16 + MediaQuery.paddingOf(context).bottom,
+                                ),
+                                child: IconButton(
+                                  tooltip: s.signOut,
+                                  icon: const Icon(Icons.logout),
+                                  onPressed: _logout,
+                                ),
                               ),
                             ),
                           ),
+                          destinations: [
+                            NavigationRailDestination(
+                              icon: const Icon(Icons.inbox_outlined),
+                              selectedIcon: const Icon(Icons.inbox),
+                              label: Text(s.unread),
+                            ),
+                            NavigationRailDestination(
+                              icon: const Icon(Icons.star_outline),
+                              selectedIcon: const Icon(Icons.star_rounded),
+                              label: Text(s.favorites),
+                            ),
+                            NavigationRailDestination(
+                              icon: const Icon(Icons.archive_outlined),
+                              selectedIcon: const Icon(Icons.archive),
+                              label: Text(s.archived),
+                            ),
+                            NavigationRailDestination(
+                              icon: const Icon(Icons.library_books_outlined),
+                              selectedIcon: const Icon(Icons.library_books),
+                              label: Text(s.allBookmarks),
+                            ),
+                          ],
                         ),
-                        destinations: [
-                          NavigationRailDestination(
-                            icon: const Icon(Icons.inbox_outlined),
-                            selectedIcon: const Icon(Icons.inbox),
-                            label: Text(s.unread),
-                          ),
-                          NavigationRailDestination(
-                            icon: const Icon(Icons.star_outline),
-                            selectedIcon: const Icon(Icons.star_rounded),
-                            label: Text(s.favorites),
-                          ),
-                          NavigationRailDestination(
-                            icon: const Icon(Icons.archive_outlined),
-                            selectedIcon: const Icon(Icons.archive),
-                            label: Text(s.archived),
-                          ),
-                          NavigationRailDestination(
-                            icon: const Icon(Icons.library_books_outlined),
-                            selectedIcon: const Icon(Icons.library_books),
-                            label: Text(s.allBookmarks),
-                          ),
-                        ],
-                      ),
-                      const VerticalDivider(width: 1),
-                      SizedBox(
-                        width: constraints.maxWidth >= 1100 ? 400 : 340,
-                        child: _buildListPane(s, isWide: true),
-                      ),
-                      const VerticalDivider(width: 1),
-                      Expanded(
-                        child: _selectedBookmark == null
-                            ? Center(
-                                child: Text(
-                                  s.selectArticleHint,
-                                  style: Theme.of(context).textTheme.bodyLarge
-                                      ?.copyWith(
-                                        color: Theme.of(
-                                          context,
-                                        ).colorScheme.onSurfaceVariant,
-                                      ),
+                        const VerticalDivider(width: 1),
+                        SizedBox(
+                          width: constraints.maxWidth >= 1100 ? 400 : 340,
+                          child: _buildListPane(s, isWide: true),
+                        ),
+                        const VerticalDivider(width: 1),
+                        Expanded(
+                          child: _selectedBookmark == null
+                              ? Center(
+                                  child: Text(
+                                    s.selectArticleHint,
+                                    style: Theme.of(context).textTheme.bodyLarge
+                                        ?.copyWith(
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.onSurfaceVariant,
+                                        ),
+                                  ),
+                                )
+                              : ArticleScreen(
+                                  key: ValueKey(_selectedBookmark!.id),
+                                  session: widget.session,
+                                  bookmark: _selectedBookmark!,
+                                  api: _api,
+                                  preferencesController:
+                                      widget.preferencesController,
+                                  onBookmarkUpdated: _onBookmarkUpdated,
+                                  embedded: true,
                                 ),
-                              )
-                            : ArticleScreen(
-                                key: ValueKey(_selectedBookmark!.id),
-                                session: widget.session,
-                                bookmark: _selectedBookmark!,
-                                api: _api,
-                                preferencesController:
-                                    widget.preferencesController,
-                                onBookmarkUpdated: _onBookmarkUpdated,
-                                embedded: true,
-                              ),
-                      ),
-                    ],
-                  )
-                : _buildListPane(s, isWide: false),
-          ),
-        );
-      },
+                        ),
+                      ],
+                    )
+                  : _buildListPane(s, isWide: false),
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -1215,7 +1257,9 @@ class _BookmarksScreenState extends State<BookmarksScreen>
                   if (!mounted) return;
                   messenger.showSnackBar(
                     SnackBar(
-                      content: Text(s.t('删除书签失败。', 'Failed to delete bookmark.')),
+                      content: Text(
+                        s.t('删除书签失败。', 'Failed to delete bookmark.'),
+                      ),
                     ),
                   );
                   await _loadBookmarks();
@@ -1237,20 +1281,24 @@ class _BookmarksScreenState extends State<BookmarksScreen>
                   if (!mounted) return;
                   messenger.showSnackBar(
                     SnackBar(
-                      content: Text(s.t('更新归档状态失败。', 'Failed to update archive.')),
+                      content: Text(
+                        s.t('更新归档状态失败。', 'Failed to update archive.'),
+                      ),
                     ),
                   );
                   await _loadBookmarks();
                 }
               }
             },
-            child: _BookmarkTile(
-              bookmark: bookmark,
-              session: widget.session,
-              thumbnailUrl: _thumbnailUrl(bookmark),
-              selected: isSelected,
-              strings: s,
-              onTap: () => _openBookmark(bookmark, isWide: isWide),
+            child: RepaintBoundary(
+              child: _BookmarkTile(
+                bookmark: bookmark,
+                session: widget.session,
+                thumbnailUrl: _thumbnailUrl(bookmark),
+                selected: isSelected,
+                strings: s,
+                onTap: () => _openBookmark(bookmark, isWide: isWide),
+              ),
             ),
           );
         },
@@ -1294,10 +1342,7 @@ class _BookmarkTile extends StatelessWidget {
               if (thumbnailUrl.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(right: 12),
-                  child: _CachedThumbnail(
-                    url: thumbnailUrl,
-                    session: session,
-                  ),
+                  child: _CachedThumbnail(url: thumbnailUrl, session: session),
                 ),
               Expanded(
                 child: Column(
