@@ -23,9 +23,18 @@ class BookmarkCollection {
 
   factory BookmarkCollection.fromJson(Map<String, dynamic> json) {
     final labelsRaw = json['labels'];
-    final labels = labelsRaw is List
-        ? labelsRaw.map((e) => e.toString()).toList(growable: false)
-        : const <String>[];
+    final List<String> labels;
+    if (labelsRaw is List) {
+      labels = labelsRaw.map((e) => e.toString()).toList(growable: false);
+    } else if (labelsRaw is String && labelsRaw.trim().isNotEmpty) {
+      labels = labelsRaw
+          .split(',')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList(growable: false);
+    } else {
+      labels = const <String>[];
+    }
     return BookmarkCollection(
       id: (json['id'] ?? '').toString(),
       name: (json['name'] ?? '').toString(),

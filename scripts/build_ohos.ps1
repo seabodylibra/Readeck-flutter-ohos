@@ -39,13 +39,17 @@ try {
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'patch_ohos_sqlite.ps1')
     if ($LASTEXITCODE -ne 0) { throw "patch_ohos_sqlite.ps1 failed ($LASTEXITCODE)" }
 
-    Write-Host "[4/4] Building HarmonyOS HAP ($Mode)..."
-    $buildArgs = @('build', 'hap', "--$Mode", '--no-pub')
-    & $flutterBat @buildArgs
-    $buildExit = $LASTEXITCODE
-
     $unsignedHap = Join-Path $repoRoot 'ohos\entry\build\default\outputs\default\entry-default-unsigned.hap'
     $signedHap = Join-Path $repoRoot 'ohos\entry\build\default\outputs\default\entry-default-signed.hap'
+    Remove-Item -Force -ErrorAction SilentlyContinue $unsignedHap, $signedHap
+
+    Write-Host "[4/4] Building HarmonyOS HAP ($Mode)..."
+    $buildArgs = @('build', 'hap', "--$Mode", '--no-pub')
+    if ($Mode -eq 'release') {
+        $buildArgs += '--no-tree-shake-icons'
+    }
+    & $flutterBat @buildArgs
+    $buildExit = $LASTEXITCODE
 
     if (Test-Path -LiteralPath $signedHap) {
         $item = Get-Item -LiteralPath $signedHap

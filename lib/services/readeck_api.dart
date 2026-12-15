@@ -288,7 +288,9 @@ class ReadeckApi {
     bool? isArchived,
   }) async {
     final body = <String, dynamic>{'name': name.trim()};
-    if (labels != null && labels.isNotEmpty) body['labels'] = labels;
+    if (labels != null && labels.isNotEmpty) {
+      body['labels'] = labels.join(',');
+    }
     if (search != null && search.trim().isNotEmpty) {
       body['search'] = search.trim();
     }
@@ -300,15 +302,19 @@ class ReadeckApi {
       headers: {..._headers, 'Content-Type': 'application/json'},
       body: jsonEncode(body),
     );
-    if (response.statusCode != 201 && response.statusCode != 200) {
+    if (response.statusCode != 201 &&
+        response.statusCode != 200 &&
+        response.statusCode != 202) {
       throw ReadeckApiException(response.statusCode, response.body);
     }
     if (response.body.trim().isEmpty) {
       return BookmarkCollection(id: '', name: name.trim());
     }
-    return BookmarkCollection.fromJson(
-      jsonDecode(response.body) as Map<String, dynamic>,
-    );
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map<String, dynamic> && decoded.containsKey('id')) {
+      return BookmarkCollection.fromJson(decoded);
+    }
+    return BookmarkCollection(id: '', name: name.trim());
   }
 
   Future<void> deleteCollection(String id) async {
