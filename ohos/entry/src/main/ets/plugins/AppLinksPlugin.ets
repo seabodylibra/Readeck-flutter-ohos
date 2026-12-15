@@ -20,6 +20,7 @@ export default class AppLinksPlugin implements FlutterPlugin, MethodCallHandler,
   private eventSink: EventSink | null = null;
   private initialLink: string | null = null;
   private latestLink: string | null = null;
+  private pendingEventLink: string | null = null;
 
   getUniqueClassName(): string {
     return 'AppLinksPlugin';
@@ -48,6 +49,11 @@ export default class AppLinksPlugin implements FlutterPlugin, MethodCallHandler,
 
   onListen(_args: Any, events: EventSink): void {
     this.eventSink = events;
+    if (this.pendingEventLink !== null) {
+      const link = this.pendingEventLink;
+      this.pendingEventLink = null;
+      this.eventSink.success(link);
+    }
   }
 
   onCancel(_args: Any): void {
@@ -59,6 +65,9 @@ export default class AppLinksPlugin implements FlutterPlugin, MethodCallHandler,
       case 'getInitialLink': {
         const link = this.initialLink;
         this.initialLink = null;
+        if (link !== null && this.pendingEventLink === link) {
+          this.pendingEventLink = null;
+        }
         result.success(link);
         break;
       }
@@ -85,6 +94,8 @@ export default class AppLinksPlugin implements FlutterPlugin, MethodCallHandler,
     }
     if (this.eventSink !== null) {
       this.eventSink.success(uri);
+    } else if (!isInitial) {
+      this.pendingEventLink = uri;
     }
   }
 }

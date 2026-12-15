@@ -43,7 +43,7 @@
               {
                 "scheme": "readeck",
                 "host": "oauth",
-                "path": "/callback"
+                "path": "callback"
               }
             ]
           },
@@ -52,6 +52,18 @@
               "ohos.want.action.sendData"
             ],
             "uris": [
+              {
+                "type": "general.hyperlink"
+              },
+              {
+                "type": "general.url"
+              },
+              {
+                "type": "general.plain-text"
+              },
+              {
+                "type": "text/plain"
+              },
               {
                 "scheme": "file",
                 "utd": "general.hyperlink",
