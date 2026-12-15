@@ -1,12 +1,14 @@
 # Readeck Flutter for HarmonyOS — 安装、使用与维护说明
 
+[项目首页](README.md) · 简体中文 · [English](README_OHOS_EN.md)
+
 本项目是基于上游 [`pviotti/readeck-flutter`](https://github.com/pviotti/readeck-flutter)（`v0.3.4`，commit `91cf89c`）的 **Flutter for OpenHarmony** 鸿蒙移植版，严格遵循 **GNU GPLv3 (`GPL-3.0-or-later`)** 开源许可。
 
 ---
 
 ## 1. 环境要求与本地构建
 
-- **Flutter for OpenHarmony SDK**：`3.47.7-ohos-1.0.0`（Dart `3.13.3`），通过环境变量 `FLUTTER_OHOS_SDK` 指定（默认读取本机 `D:\Projects\HarmonyOS-Dev\flclashohos\.dart_tool\toolchains\flutter-ohos`）。
+- **Flutter for OpenHarmony SDK**：`0.3.4+6` 实测使用 `3.50.0+ohos-1.4.3`（Dart `3.14.0`）。将 `FLUTTER_OHOS_SDK` 指向 SDK 根目录，或调用构建脚本时传入 `-FlutterSdk`。
 - **DevEco Studio / HarmonyOS SDK**：`26.0.0.105`（`compatibleSdkVersion: 6.1.1(24)`），通过环境变量 `DEVECO_STUDIO_HOME` 指定（默认 `D:\DevEco-Studio`）。
 
 一键构建命令（自动完成依赖检查、`sqlite3` OpenHarmony musl 源码编译补丁与 Hvigor HAP 打包）：
@@ -43,7 +45,7 @@ pwsh -NoProfile -File scripts\build_ohos.ps1 -Mode release
 - **连接服务器**：支持 **OAuth 授权登录**（自动跳转系统浏览器授权并通过 `readeck://oauth/callback` 回跳）和 **个人 API 令牌登录**（在 Readeck 网页端「设置 → API 令牌」生成）。输入服务器根地址（支持部署子路径，无需附加 `/api`）。
 - **日常阅读与管理**：
   - 手机端通过左上角抽屉切换「未读 / 收藏 / 归档 / 全部」、收藏集、全局高亮与设置；平板 / 折叠屏横屏自动切换为左侧导航栏 + 双栏列表与正文同屏阅读。
-  - 右下角按钮可手动添加链接（断网时自动进入本地待同步队列，恢复联网或点击顶部提示条即可同步）；在系统浏览器或其他应用点击「分享 → Readeck」可直接弹出快速收藏框。
+  - 点击「+」手动添加链接（手机右下角、宽屏左侧导航栏顶部），断网时自动进入本地待同步队列，恢复联网或点击顶部提示条即可同步；在系统浏览器或其他应用点击「分享 → Readeck」可直接弹出快速收藏框。
   - 阅读页支持字号/行距/5 种阅读背景、滚动进度自动回写同步、高亮标注与笔记、图片点击全屏缩放、鸿蒙离线语音朗读（中文/英文/意大利语）及系统分享。
 - **隐私与 AI 说明**：零遥测、零广告；服务器令牌通过鸿蒙 `@kit.AssetStoreKit` 硬件加密资产库保存；第三方 AI 摘要默认关闭，仅在你于「设置 → 第三方 AI 摘要」手动打开授权开关并配置端点与密钥后才会启用。
 
